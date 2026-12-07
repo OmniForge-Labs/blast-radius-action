@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ISO 26262 / Aerospace ASIL-D Redundant Brake & Flight-Control Open-PSA MEF Fault Tree -->
+<opsa-mef>
+  <define-fault-tree name="ASIL_D_FlightControl">
+    <define-gate name="TOP_LOSS_OF_CONTROL">
+      <or>
+        <gate name="SENSOR_TMR_2OO3"/>
+        <gate name="DUAL_ACTUATOR_FAIL"/>
+        <gate name="POWER_BUS_FAIL"/>
+      </or>
+    </define-gate>
+    <define-gate name="SENSOR_TMR_2OO3">
+      <atleast min="2">
+        <basic-event name="IMU_A"/>
+        <basic-event name="IMU_B"/>
+        <basic-event name="IMU_C"/>
+      </atleast>
+    </define-gate>
+    <define-gate name="DUAL_ACTUATOR_FAIL">
+      <and>
+        <basic-event name="ACTUATOR_PRIMARY"/>
+        <basic-event name="ACTUATOR_BACKUP"/>
+      </and>
+    </define-gate>
+    <define-gate name="POWER_BUS_FAIL">
+      <and>
+        <basic-event name="BUS_MAIN"/>
+        <basic-event name="BUS_BATTERY"/>
+      </and>
+    </define-gate>
+  </define-fault-tree>
+  <model-data>
+    <define-basic-event name="IMU_A"><float value="1e-6"/></define-basic-event>
+    <define-basic-event name="IMU_B"><float value="1e-6"/></define-basic-event>
+    <define-basic-event name="IMU_C"><float value="2e-6"/></define-basic-event>
+    <define-basic-event name="ACTUATOR_PRIMARY"><float value="5e-7"/></define-basic-event>
+    <define-basic-event name="ACTUATOR_BACKUP"><float value="5e-7"/></define-basic-event>
+    <define-basic-event name="BUS_MAIN"><float value="1e-5"/></define-basic-event>
+    <define-basic-event name="BUS_BATTERY"><float value="1e-4"/></define-basic-event>
+  </model-data>
+</opsa-mef>

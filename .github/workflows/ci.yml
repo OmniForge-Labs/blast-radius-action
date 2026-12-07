@@ -1,0 +1,31 @@
+name: Dogfood OmniForge Blast-Radius Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dogfood-k8s-and-cfn:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan Kubernetes RBAC baseline (free public OSS CI)
+        uses: ./
+        with:
+          plan: examples/k8s_rbac_base.json
+          fail-on-increase: 'true'
+          sarif-out: k8s.sarif
+          emit-cert: k8s.cert.json
+
+      - name: Scan AWS CloudFormation / CDK baseline (free public OSS CI)
+        uses: ./
+        with:
+          plan: examples/cfn_iam_base.yaml
+          fail-on-increase: 'true'
+          sarif-out: cfn.sarif
+          emit-cert: cfn.cert.json

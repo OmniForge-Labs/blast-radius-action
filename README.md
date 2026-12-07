@@ -1,6 +1,6 @@
 # OmniForge IAM & Kubernetes RBAC Blast-Radius Gate
 
-**Sub-millisecond, mathematically verified privilege-escalation PR gates for AWS Terraform (`terraform show -json`) and Kubernetes RBAC (`.yaml`/`.yml`/`.json`/directories).**
+**Sub-millisecond, mathematically verified privilege-escalation PR gates for AWS Terraform (`terraform show -json`), AWS CloudFormation / CDK / SAM (`.yaml`/`.yml`/`.json`), and Kubernetes RBAC (`.yaml`/`.yml`/`.json`/directories).**
 
 - **Zero LLM tokens. Zero hallucinations.** Exact graph + Minimal Hitting Set (`#MHS`) solver compiled to a single ~1.5 MB static binary.
 - **Zero data custody.** Runs 100% inside your GitHub Actions runner — your Terraform plans, AWS ARNs, and K8s manifests never leave your CI.
@@ -47,6 +47,19 @@ jobs:
         if: always()
         with:
           sarif_file: omniforge-iam.sarif
+```
+
+#### AWS CloudFormation / CDK / SAM (`template.yaml` or `cdk synth` JSON)
+```yaml
+      - uses: OmniForge-Labs/blast-radius-action@v1
+        with:
+          plan: cdk.out/MyStack.template.json   # or template.yaml / infra-cfn/
+          base: infra/baseline-template.yaml    # optional PR diff baseline
+          fail-on-increase: 'true'
+          comment: 'true'
+          sarif-out: omniforge-cfn.sarif
+          emit-cert: omniforge-cfn.cert.json
+          license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }}
 ```
 
 #### Kubernetes RBAC (Direct Multi-Doc YAML or Manifest Directory)
