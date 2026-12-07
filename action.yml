@@ -1,0 +1,268 @@
+name: 'OmniForge IAM & K8s RBAC Blast-Radius Gate'
+description: 'Sub-millisecond exact AWS Terraform IAM & Kubernetes RBAC blast-radius diffing, verified minimum-cost remediation & SARIF/proof bundles'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  plan:
+    description: 'Path to `terraform show -json` plan, Kubernetes RBAC `.yaml`/`.yml`/`.json` manifest, K8s manifest directory, or `.hgr` file'
+    required: true
+  base:
+    description: 'Optional explicit base state/plan/manifest (omit for automatic single-file Terraform plan diffing)'
+    required: false
+    default: ''
+  config:
+    description: 'Optional path to `.omniforge.toml` allowlist/costs config (auto-discovered if omitted)'
+    required: false
+    default: ''
+  fail-on-increase:
+    description: 'Fail the check (exit 2) when the PR expands escalation paths, min-fix cost, or reachable critical targets'
+    required: false
+    default: 'true'
+  max-paths:
+    description: 'Optional maximum allowed total escalation paths'
+    required: false
+    default: ''
+  max-min-fix:
+    description: 'Optional maximum allowed minimum remediation cost'
+    required: false
+    default: ''
+  sarif-out:
+    description: 'Optional path to write SARIF 2.1.0 report for GitHub Code Scanning (Pro on private repos; free on public repos)'
+    required: false
+    default: ''
+  emit-cert:
+    description: 'Optional path to write zero-trust #MHS compliance proof bundle JSON (Pro on private repos; free on public repos)'
+    required: false
+    default: ''
+  license-key:
+    description: 'Offline RSA-2048 signed OmniForge license key (`OF1...`; free on public GitHub repos)'
+    required: false
+    default: ''
+  comment:
+    description: 'Post or update a sticky PR comment with the verified remediation report (requires pull-requests: write)'
+    required: false
+    default: 'false'
+  comment-id:
+    description: 'Sticky comment identifier (set per workspace when scanning multiple plans/manifests in one PR)'
+    required: false
+    default: 'default'
+  version:
+    description: 'OmniForge release tag to download (e.g. v0.1.0 or latest)'
+    required: false
+    default: 'latest'
+  repo:
+    description: 'GitHub repository hosting prebuilt OmniForge static release binaries'
+    required: false
+    default: 'OmniForge-Labs/blast-radius-action'
+  github-token:
+    description: 'GitHub token for downloading release binaries and posting PR sticky comments'
+    required: false
+    default: ${{ github.token }}
+  binary-path:
+    description: 'Optional path to a preinstalled local `omniforge` binary (skips release download)'
+    required: false
+    default: ''
+
+outputs:
+  gate-status:
+    description: 'Gate result: PASS or FAIL'
+    value: ${{ steps.scan.outputs.gate-status }}
+  exit-code:
+    description: 'CLI exit code (0 = PASS, 2 = FAIL, 3 = license_required)'
+    value: ${{ steps.scan.outputs.exit-code }}
+  n-escalation-paths:
+    description: 'Total detected escalation paths in head plan/manifest'
+    value: ${{ steps.scan.outputs.n-escalation-paths }}
+  min-remediation-cost:
+    description: 'Verified minimum-cost remediation weight'
+    value: ${{ steps.scan.outputs.min-remediation-cost }}
+  exact-mhs-count:
+    description: 'Exact number of minimal hitting sets (#MHS)'
+    value: ${{ steps.scan.outputs.exact-mhs-count }}
+  report-json:
+    description: 'Path to generated JSON report'
+    value: ${{ steps.scan.outputs.report-json }}
+  report-markdown:
+    description: 'Path to generated Markdown report'
+    value: ${{ steps.scan.outputs.report-markdown }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Resolve prebuilt static OmniForge binary
+      id: install
+      shell: bash
+      env:
+        INPUT_BINARY_PATH: ${{ inputs.binary-path }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_REPO: ${{ inputs.repo }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+
+        if [ -n "$INPUT_BINARY_PATH" ]; then
+          if [ ! -x "$INPUT_BINARY_PATH" ]; then
+            echo "::error::binary-path '$INPUT_BINARY_PATH' does not exist or is not executable"
+            exit 1
+          fi
+          echo "bin=$INPUT_BINARY_PATH" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        OS="$(uname -s)"
+        ARCH="$(uname -m)"
+        case "${OS}/${ARCH}" in
+          Linux/x86_64)                ASSET="omniforge-linux-x86_64-musl.tar.gz" ;;
+          Linux/aarch64|Linux/arm64)   ASSET="omniforge-linux-aarch64-musl.tar.gz" ;;
+          Darwin/arm64|Darwin/aarch64) ASSET="omniforge-macos-aarch64.tar.gz" ;;
+          Darwin/x86_64)               ASSET="omniforge-macos-x86_64.tar.gz" ;;
+          *)
+            echo "::error::Unsupported platform ${OS}/${ARCH}"
+            exit 1
+            ;;
+        esac
+
+        CACHE_ROOT="${RUNNER_TOOL_CACHE:-/tmp}/omniforge/${INPUT_VERSION}/${ASSET%.tar.gz}"
+        if [ -x "${CACHE_ROOT}/omniforge" ]; then
+          echo "bin=${CACHE_ROOT}/omniforge" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        TMP_DIR="$(mktemp -d)"
+        trap 'rm -rf "$TMP_DIR"' EXIT
+
+        if [ "$INPUT_VERSION" = "latest" ]; then
+          BASE_URL="https://github.com/${INPUT_REPO}/releases/latest/download"
+        else
+          BASE_URL="https://github.com/${INPUT_REPO}/releases/download/${INPUT_VERSION}"
+        fi
+        AUTH_HEADER=()
+        if [ -n "$GH_TOKEN" ]; then
+          AUTH_HEADER=(-H "Authorization: Bearer ${GH_TOKEN}")
+        fi
+        curl -fsSL "${AUTH_HEADER[@]}" "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${ASSET}"
+        curl -fsSL "${AUTH_HEADER[@]}" "${BASE_URL}/SHA256SUMS.txt" -o "${TMP_DIR}/SHA256SUMS.txt" || true
+
+        if [ -f "${TMP_DIR}/SHA256SUMS.txt" ]; then
+          EXPECTED="$(grep -E "[ *]${ASSET}$" "${TMP_DIR}/SHA256SUMS.txt" | awk '{print $1}' | head -n1 || true)"
+          if [ -n "$EXPECTED" ]; then
+            if command -v sha256sum >/dev/null 2>&1; then
+              ACTUAL="$(sha256sum "${TMP_DIR}/${ASSET}" | awk '{print $1}')"
+            else
+              ACTUAL="$(shasum -a 256 "${TMP_DIR}/${ASSET}" | awk '{print $1}')"
+            fi
+            if [ "$EXPECTED" != "$ACTUAL" ]; then
+              echo "::error::SHA256 mismatch for ${ASSET} (expected ${EXPECTED}, got ${ACTUAL})"
+              exit 1
+            fi
+          fi
+        fi
+
+        mkdir -p "$CACHE_ROOT"
+        tar -xzf "${TMP_DIR}/${ASSET}" -C "$CACHE_ROOT"
+        chmod +x "${CACHE_ROOT}/omniforge"
+        echo "bin=${CACHE_ROOT}/omniforge" >> "$GITHUB_OUTPUT"
+
+    - name: Run OmniForge Blast-Radius Scan
+      id: scan
+      shell: bash
+      env:
+        OMNIFORGE_BIN: ${{ steps.install.outputs.bin }}
+        OMNIFORGE_LICENSE_KEY: ${{ inputs.license-key }}
+        GITHUB_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+        INPUT_PLAN: ${{ inputs.plan }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_FAIL_ON_INCREASE: ${{ inputs.fail-on-increase }}
+        INPUT_MAX_PATHS: ${{ inputs.max-paths }}
+        INPUT_MAX_MIN_FIX: ${{ inputs.max-min-fix }}
+        INPUT_SARIF_OUT: ${{ inputs.sarif-out }}
+        INPUT_EMIT_CERT: ${{ inputs.emit-cert }}
+      run: |
+        set -euo pipefail
+
+        OUT_DIR="${RUNNER_TEMP:-/tmp}/omniforge-blast-radius"
+        mkdir -p "$OUT_DIR"
+        JSON_OUT="${OUT_DIR}/report.json"
+        MD_OUT="${OUT_DIR}/report.md"
+
+        ARGS=(blast-radius "$INPUT_PLAN" --json-out "$JSON_OUT" --markdown-out "$MD_OUT")
+        [ -n "$INPUT_BASE" ] && ARGS+=(--base "$INPUT_BASE")
+        [ -n "$INPUT_CONFIG" ] && ARGS+=(--config "$INPUT_CONFIG")
+        [ "$INPUT_FAIL_ON_INCREASE" = "true" ] && ARGS+=(--fail-on-increase)
+        [ -n "$INPUT_MAX_PATHS" ] && ARGS+=(--max-paths "$INPUT_MAX_PATHS")
+        [ -n "$INPUT_MAX_MIN_FIX" ] && ARGS+=(--max-min-fix "$INPUT_MAX_MIN_FIX")
+        [ -n "$INPUT_SARIF_OUT" ] && ARGS+=(--sarif "$INPUT_SARIF_OUT")
+        [ -n "$INPUT_EMIT_CERT" ] && ARGS+=(--emit-cert "$INPUT_EMIT_CERT")
+
+        set +e
+        "$OMNIFORGE_BIN" "${ARGS[@]}" >/dev/null
+        RC=$?
+        set -e
+
+        echo "exit-code=${RC}" >> "$GITHUB_OUTPUT"
+        echo "report-json=${JSON_OUT}" >> "$GITHUB_OUTPUT"
+        echo "report-markdown=${MD_OUT}" >> "$GITHUB_OUTPUT"
+
+        if [ -f "$MD_OUT" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          cat "$MD_OUT" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+        if [ -f "$JSON_OUT" ]; then
+          read -r GATE_STATUS N_PATHS MIN_COST MHS_COUNT < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("gate_status","ERROR"), d.get("n_escalation_paths",0), d.get("min_remediation_cost",0), d.get("exact_mhs_count","0"))' "$JSON_OUT")
+          echo "gate-status=${GATE_STATUS}" >> "$GITHUB_OUTPUT"
+          echo "n-escalation-paths=${N_PATHS}" >> "$GITHUB_OUTPUT"
+          echo "min-remediation-cost=${MIN_COST}" >> "$GITHUB_OUTPUT"
+          echo "exact-mhs-count=${MHS_COUNT}" >> "$GITHUB_OUTPUT"
+        else
+          echo "gate-status=ERROR" >> "$GITHUB_OUTPUT"
+          echo "n-escalation-paths=0" >> "$GITHUB_OUTPUT"
+          echo "min-remediation-cost=0" >> "$GITHUB_OUTPUT"
+          echo "exact-mhs-count=0" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Post or update sticky PR comment
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && steps.scan.outputs.report-markdown != ''
+      uses: actions/github-script@v7
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require('fs');
+          const mdPath = process.env.REPORT_MD;
+          const commentId = process.env.COMMENT_ID || 'default';
+          if (!mdPath || !fs.existsSync(mdPath)) return;
+          const marker = `<!-- omniforge-blast-radius-sticky:${commentId} -->`;
+          const body = `${marker}\n${fs.readFileSync(mdPath, 'utf8')}`;
+          const { owner, repo } = context.repo;
+          const issue_number = context.issue.number;
+          const comments = await github.paginate(github.rest.issues.listComments, {
+            owner, repo, issue_number, per_page: 100,
+          });
+          const existing = comments.find((c) => c.body && c.body.includes(marker));
+          if (existing) {
+            await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+          } else {
+            await github.rest.issues.createComment({ owner, repo, issue_number, body });
+          }
+      env:
+        REPORT_MD: ${{ steps.scan.outputs.report-markdown }}
+        COMMENT_ID: ${{ inputs.comment-id }}
+
+    - name: Enforce Blast-Radius Gate Exit Code
+      shell: bash
+      env:
+        SCAN_EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
+      run: |
+        set -euo pipefail
+        if [ "${SCAN_EXIT_CODE}" -eq 2 ]; then
+          echo "::error::OmniForge blast-radius gate FAILED (see step summary or PR comment for verified minimum-cost remediation)"
+          exit 2
+        elif [ "${SCAN_EXIT_CODE}" -eq 3 ]; then
+          echo "::error::OmniForge Pro license required for private-repo CI / SARIF / compliance certificates. Get an instant offline key at https://omniforge.dev/pricing"
+          exit 3
+        elif [ "${SCAN_EXIT_CODE}" -ne 0 ]; then
+          echo "::error::OmniForge scan errored with exit code ${SCAN_EXIT_CODE}"
+          exit "${SCAN_EXIT_CODE}"
+        fi
