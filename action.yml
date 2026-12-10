@@ -1,5 +1,5 @@
 name: 'OmniForge IAM & K8s RBAC Blast-Radius Gate'
-description: 'Sub-millisecond exact AWS Terraform IAM & Kubernetes RBAC blast-radius diffing, verified minimum-cost remediation & SARIF/proof bundles'
+description: 'Block AWS, GCP, Azure Terraform, CFN & K8s privilege escalations in <1 ms with exact smallest fixes & audit proofs.'
 branding:
   icon: 'shield'
   color: 'blue'
