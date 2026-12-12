@@ -54,7 +54,7 @@ inputs:
     required: false
     default: ''
   license-key:
-    description: 'Offline RSA-2048 signed OmniForge license key (`OF1...`; free on public GitHub repos)'
+    description: 'Offline dual-signed OmniForge license key (`OF3...`; free on public GitHub repos)'
     required: false
     default: ''
   comment:
@@ -65,10 +65,14 @@ inputs:
     description: 'Sticky comment identifier (set per workspace when scanning multiple plans/manifests in one PR)'
     required: false
     default: 'default'
-  version:
-    description: 'Scanner release tag, or latest. Pin a reviewed version for reproducible builds.'
+  certificate-key-file:
+    description: 'Optional owner-only certificate key on a trusted runner. Use with emit-cert. Never provide the key contents or a release key.'
     required: false
-    default: 'latest'
+    default: ''
+  version:
+    description: 'Exact reviewed hybrid release tag. Legacy downloads require the older Action.'
+    required: false
+    default: 'v1.4.0'
   repo:
     description: 'GitHub repository hosting prebuilt OmniForge static release binaries'
     required: false
@@ -112,6 +116,7 @@ runs:
       id: install
       shell: bash
       env:
+        TRUST_DIR: ${{ github.action_path }}
         INPUT_BINARY_PATH: ${{ inputs.binary-path }}
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_REPO: ${{ inputs.repo }}
@@ -145,20 +150,13 @@ runs:
           echo "::error::Invalid scanner repository"
           exit 1
         fi
-        if [[ "$INPUT_VERSION" != latest && ! "$INPUT_VERSION" =~ ^v[0-9]+([.][0-9]+){0,2}(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$ ]]; then
-          echo "::error::Invalid scanner version"
+        if [[ ! "$INPUT_VERSION" =~ ^v[1-9][0-9]*[.][0-9]+[.][0-9]+(-rc[.][0-9]+)?$ ]]; then
+          echo "::error::An exact hybrid scanner version is required"
           exit 1
         fi
-
         TMP_DIR="$(mktemp -d)"
         trap 'rm -rf "$TMP_DIR"' EXIT
-
-        if [ "$INPUT_VERSION" = "latest" ]; then
-          BASE_URL="https://github.com/${INPUT_REPO}/releases/latest/download"
-        else
-          BASE_URL="https://github.com/${INPUT_REPO}/releases/download/${INPUT_VERSION}"
-        fi
-        # Bash 3.2 on macOS treats an empty array as unset under nounset.
+        BASE_URL="https://github.com/${INPUT_REPO}/releases/download/${INPUT_VERSION}"
         download() {
           if [ -n "$GH_TOKEN" ]; then
             curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" "${BASE_URL}/$1" -o "${TMP_DIR}/$1"
@@ -166,8 +164,12 @@ runs:
             curl -fsSL "${BASE_URL}/$1" -o "${TMP_DIR}/$1"
           fi
         }
-        download "$ASSET"
-        download SHA256SUMS.txt
+        for FILE in "$ASSET" SHA256SUMS.txt; do
+          download "$FILE"
+          download "$FILE.ofsig"
+          echo "Verifying $FILE before installation"
+          node "$TRUST_DIR/omniforge-trust.mjs" verify-release "$TRUST_DIR/release.ofpub" "$INPUT_VERSION" "$TMP_DIR/$FILE"
+        done
 
         # Require a single digest for the exact archive name, including on repeat runs.
         EXPECTED="$(awk -v file="$ASSET" '
@@ -249,6 +251,8 @@ runs:
       id: scan
       shell: bash
       env:
+        TRUST_DIR: ${{ github.action_path }}
+        CERTIFICATE_KEY_FILE: ${{ inputs.certificate-key-file }}
         OMNIFORGE_BIN: ${{ steps.install.outputs.bin }}
         OMNIFORGE_LICENSE_KEY: ${{ inputs.license-key }}
         GITHUB_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
@@ -277,11 +281,18 @@ runs:
         [ -n "$INPUT_SARIF_OUT" ] && ARGS+=(--sarif "$INPUT_SARIF_OUT")
         [ -n "$INPUT_EMIT_CERT" ] && ARGS+=(--emit-cert "$INPUT_EMIT_CERT")
 
+        if [ -n "$CERTIFICATE_KEY_FILE" ] && { [ -z "$INPUT_EMIT_CERT" ] || [ -e "$INPUT_EMIT_CERT" ] || [ -L "$INPUT_EMIT_CERT" ] || [ -e "$INPUT_EMIT_CERT.ofsig" ]; }; then
+          echo "::error::Certificate signing requires a fresh emit-cert path"
+          exit 1
+        fi
         set +e
         "$OMNIFORGE_BIN" "${ARGS[@]}" >/dev/null
         RC=$?
         set -e
 
+        if [ -n "$CERTIFICATE_KEY_FILE" ] && { [ "$RC" = 0 ] || [ "$RC" = 2 ]; }; then
+          node "$TRUST_DIR/omniforge-trust.mjs" sign-cert "$CERTIFICATE_KEY_FILE" "$INPUT_EMIT_CERT"
+        fi
         echo "exit-code=${RC}" >> "$GITHUB_OUTPUT"
         echo "report-json=${JSON_OUT}" >> "$GITHUB_OUTPUT"
         echo "report-markdown=${MD_OUT}" >> "$GITHUB_OUTPUT"
@@ -305,7 +316,7 @@ runs:
 
     - name: Post or update sticky PR comment
       if: inputs.comment == 'true' && github.event_name == 'pull_request' && steps.scan.outputs.report-markdown != ''
-      uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
         github-token: ${{ inputs.github-token }}
         script: |

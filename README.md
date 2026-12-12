@@ -2,13 +2,32 @@
 
 Review permission changes in Terraform plans, AWS CloudFormation templates and Kubernetes manifests. The scanner reports which paths changed and recommends grants to review. It never applies changes.
 
-The Action downloads a scanner and checks the archive against the release's SHA-256 manifest. It stops if the matching checksum is missing, ambiguous or incorrect. A checksum from the same release detects file corruption. For reproducibility, pin both the Action commit and its `version` input to reviewed releases. With `binary-path`, you supply and verify the executable yourself.
+The Action checks the archive and checksum file against the public key pinned in this wrapper. It requires both Ed25519 and ML-DSA-65 signatures for the exact release and filename before extraction. Use Node 22 or later on self-hosted runners. The bundled verifier works without npm or system OpenSSL upgrades. Pin the Action to an independently reviewed commit. With `binary-path`, you supply and verify the executable yourself.
+
+## Offline checks
+
+Obtain `omniforge-trust.mjs` and `release.ofpub` from a trusted checkout. Place the archive and matching `.ofsig` side by side. Replace the name for other platforms.
+
+```sh
+node omniforge-trust.mjs doctor
+node omniforge-trust.mjs verify-release release.ofpub v1.4.0 omniforge-linux-x86_64-musl.tar.gz
+```
+
+To sign a certificate on a trusted computer, create a separate certificate key once. Keep the private directory out of the checkout. Send only the public record to verifiers through an independent channel.
+
+```sh
+node omniforge-trust.mjs init certificate "$HOME/.omniforge-certs"
+node omniforge-trust.mjs sign-cert "$HOME/.omniforge-certs/certificate.key" scan.json
+node omniforge-trust.mjs verify-cert "$HOME/.omniforge-certs/certificate.ofpub" scan.json
+```
+
+An optional `certificate-key-file` input signs fresh `emit-cert` output on trusted jobs. Never expose a signing key to pull requests or untrusted builds. A failing policy can still have an authentic certificate. Check the mathematics separately with `omniforge verify-cert scan.json scan.hgr`.
 
 The [MIT license](LICENSE) applies to this wrapper. The downloaded executable has [separate terms](BINARY-NOTICE.txt). The [standalone verifier](https://github.com/OmniForge-Labs/omniforge-verifier) is available under MIT.
 
 ## Quickstart
 
-The examples pin both the wrapper and scanner to v1.3.0. For private repositories, set the license key in GitHub Actions secrets. Remove the SARIF and certificate options and upload step if your plan excludes private exports.
+The examples pin both the wrapper and scanner to v1.4.0. For private repositories, set the license key in GitHub Actions secrets. Remove the SARIF and certificate options and upload step if your plan excludes private exports.
 
 ### Step 1 (Optional for brownfield repos): Freeze Your Current Baseline
 Already running Argo CD, Kyverno, or legacy Terraform IAM? Freeze pre-existing paths in 1 command so CI blocks only **net-new** escalations:
@@ -31,11 +50,13 @@ jobs:
   iam-gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      # Generate tfplan.json via: terraform show -json tfplan > tfplan.json
-      - uses: OmniForge-Labs/blast-radius-action@v1.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          version: v1.3.0
+          persist-credentials: false
+      # Generate tfplan.json via: terraform show -json tfplan > tfplan.json
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.0
+        with:
+          version: v1.4.0
           plan: tfplan.json
           fail-on-increase: 'true'
           comment: 'true'
@@ -43,7 +64,7 @@ jobs:
           emit-cert: omniforge-iam.cert.json
           license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }} # omit for free public repos
 
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
         if: always()
         with:
           sarif_file: omniforge-iam.sarif
@@ -51,9 +72,9 @@ jobs:
 
 #### AWS CloudFormation / CDK / SAM (`template.yaml` or `cdk synth` JSON)
 ```yaml
-      - uses: OmniForge-Labs/blast-radius-action@v1.3.0
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.0
         with:
-          version: v1.3.0
+          version: v1.4.0
           plan: cdk.out/MyStack.template.json   # or template.yaml / infra-cfn/
           base: infra/baseline-template.yaml    # optional PR diff baseline
           fail-on-increase: 'true'
@@ -66,9 +87,9 @@ jobs:
 #### Kubernetes RBAC (Direct Multi-Doc YAML, Manifest Directory, Helm, or Kustomize)
 ```yaml
       # Option A: Raw YAML or manifest directory
-      - uses: OmniForge-Labs/blast-radius-action@v1.3.0
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.0
         with:
-          version: v1.3.0
+          version: v1.4.0
           plan: k8s/manifests/          # single .yaml/.yml/.json OR entire directory
           base: k8s/baseline.yaml       # optional PR diff baseline
           fail-on-increase: 'true'
@@ -78,18 +99,18 @@ jobs:
           license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }}
 
       # Option B: Auto-render a Helm chart directly
-      - uses: OmniForge-Labs/blast-radius-action@v1.3.0
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.0
         with:
-          version: v1.3.0
+          version: v1.4.0
           helm-chart: ./charts/my-service
           helm-values: ./charts/my-service/values-prod.yaml
           fail-on-increase: 'true'
           comment: 'true'
 
       # Option C: Auto-render a Kustomize overlay directly
-      - uses: OmniForge-Labs/blast-radius-action@v1.3.0
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.0
         with:
-          version: v1.3.0
+          version: v1.4.0
           kustomize-dir: ./k8s/overlays/production
           fail-on-increase: 'true'
           comment: 'true'
@@ -119,4 +140,10 @@ All plans include unlimited seats. The GitHub Action runs the scanner. The priva
 - On a protected main branch, use the pinned workflow from the dashboard for GitHub-hosted checks of reviewed plan files. It verifies a signed release and downloads the engine on demand with a short-lived job licence. No installation or saved key is needed.
 - For pull requests and exports, store the downloaded licence as an Actions secret. Use a trusted runner and keep private plans, licences and engines out of Git. Use the separate Business engine for custom containment models.
 
-Verify your license offline anytime: `omniforge license-status`.
+The v1.4 scanner accepts only OF3 licences. Regenerate your licence in the dashboard when upgrading and replace the GitHub Actions secret. Both Ed25519 and ML-DSA-65 must verify. The scanner checks licences locally without Node or a system crypto library. The separate archive and certificate tool uses Node 22+.
+
+```sh
+OMNIFORGE_LICENSE_KEY="$(cat omniforge.license)" omniforge license-status
+```
+
+Check for `valid` set to true and `license_format` set to OF3. Keep the licence file out of Git and logs.
