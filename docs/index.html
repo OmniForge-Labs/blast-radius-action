@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>OmniForge v1.4.1 · GitHub Actions for infrastructure checks</title>
+    <title>OmniForge v1.4.2 · GitHub Actions for infrastructure checks</title>
     <meta name="description" content="Check Terraform plans, CloudFormation templates and Kubernetes RBAC changes in pull requests." />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -27,7 +27,7 @@
     <main>
       <section class="hero">
         <div class="wrap">
-          <div class="pill">OmniForge v1.4.1 · GitHub Actions</div>
+          <div class="pill">OmniForge v1.4.2 · GitHub Actions</div>
           <h1>Review permission changes before you merge</h1>
           <p class="lead">Check Terraform plans, CloudFormation templates and Kubernetes manifests on your runner. Review the paths that changed, which grants could close them and when the scanner proves the lowest cost.</p>
           <div class="hero-cta">
@@ -120,12 +120,12 @@ git add .omniforge.toml</code></pre>
             </div>
             <div class="code-box">
               <div class="code-hdr">Step 2 &mdash; Drop in GitHub Actions PR gate</div>
-              <pre><code>- uses: OmniForge-Labs/blast-radius-action@v1.4.1
+              <p>For free public CI, set <code>contents: read</code> and <code>id-token: write</code> in the trusted scan job’s permissions. Private CI uses the licence below. <a href="https://omniforge.biz/docs/#github-actions">See setup instructions</a>.</p>
+              <pre><code>- uses: OmniForge-Labs/blast-radius-action@v1.4.2
   with:
-    version: v1.4.1
+    version: v1.4.2
     plan: tfplan.json          # or k8s/manifests/
     fail-on-increase: 'true'
-    comment: 'true'
     # For private CI, add the licence from your dashboard
     # license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }}</code></pre>
             </div>
@@ -154,13 +154,13 @@ git add .omniforge.toml</code></pre>
             <div class="price-card">
               <div class="tier">Team</div>
               <div class="price">$149 / mo</div>
-              <p class="price-desc">$1,490 per year. Protect 10 private repositories in one GitHub organization.</p>
+              <p class="price-desc">$1,490 per year. Protect 10 private repositories in one GitHub organization. Includes private SARIF.</p>
               <a href="https://omniforge.biz/dashboard/?plan=team-monthly" class="btn btn-ghost btn-block">Choose Team</a>
             </div>
             <div class="price-card">
               <div class="tier">Business</div>
               <div class="price">$799 / mo</div>
-              <p class="price-desc">$7,990 per year. Protect 100 private repositories in up to three organizations. Includes private SARIF, scan certificates and the Terraform and CI containment engine.</p>
+              <p class="price-desc">$7,990 per year. Protect 100 private repositories in up to three organizations. Includes Team features, private scan certificates and the Terraform and CI containment engine.</p>
               <a href="https://omniforge.biz/dashboard/?plan=business-monthly" class="btn btn-ghost btn-block">Choose Business</a>
             </div>
             <div class="price-card">

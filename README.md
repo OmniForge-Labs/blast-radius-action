@@ -10,7 +10,7 @@ Obtain `omniforge-trust.mjs` and `release.ofpub` from a trusted checkout. Place 
 
 ```sh
 node omniforge-trust.mjs doctor
-node omniforge-trust.mjs verify-release release.ofpub v1.4.1 omniforge-linux-x86_64-musl.tar.gz
+node omniforge-trust.mjs verify-release release.ofpub v1.4.2 omniforge-linux-x86_64-musl.tar.gz
 ```
 
 To sign a certificate on a trusted computer, create a separate certificate key once. Keep the private directory out of the checkout. Send only the public record to verifiers through an independent channel.
@@ -27,7 +27,9 @@ The [MIT license](LICENSE) applies to this wrapper. The downloaded executable ha
 
 ## Quickstart
 
-The examples pin both the wrapper and scanner to v1.4.1. For private repositories, set the license key in GitHub Actions secrets. Remove the SARIF and certificate options and upload step if your plan excludes private exports.
+The examples pin both the wrapper and scanner to v1.4.2. For private repositories, set the license key in GitHub Actions secrets. Team includes private SARIF. Omit `emit-cert` on Team. Private certificates require Business or Enterprise. Upload to GitHub code scanning also requires GitHub Code Security on private repositories.
+
+For **free public CI**, add `id-token: write` only to your trusted scan job. The Action sends a short-lived GitHub identity token to the OmniForge API. It receives a signed five-minute grant scoped to the public repository and run. No manifests, reports or cloud credentials are sent. Jobs without OIDC, including some fork pull requests, cannot obtain this grant. Do not run untrusted code or use privileged PR triggers to work around this restriction. Local scans remain offline. Paid jobs using a valid OF3 key need no public grant.
 
 ### Step 1 (Optional for brownfield repos): Freeze Your Current Baseline
 Already running Argo CD, Kyverno, or legacy Terraform IAM? Freeze pre-existing paths in 1 command so CI blocks only **net-new** escalations:
@@ -43,6 +45,7 @@ name: IAM Blast-Radius Gate
 on: [pull_request]
 permissions:
   contents: read
+  id-token: write  # for public CI
   pull-requests: write
   security-events: write
 
@@ -54,9 +57,9 @@ jobs:
         with:
           persist-credentials: false
       # Generate tfplan.json via: terraform show -json tfplan > tfplan.json
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.1
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.2
         with:
-          version: v1.4.1
+          version: v1.4.2
           plan: tfplan.json
           fail-on-increase: 'true'
           comment: 'true'
@@ -72,9 +75,9 @@ jobs:
 
 #### AWS CloudFormation / CDK / SAM (`template.yaml` or `cdk synth` JSON)
 ```yaml
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.1
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.2
         with:
-          version: v1.4.1
+          version: v1.4.2
           plan: cdk.out/MyStack.template.json   # or template.yaml / infra-cfn/
           base: infra/baseline-template.yaml    # optional PR diff baseline
           fail-on-increase: 'true'
@@ -87,9 +90,9 @@ jobs:
 #### Kubernetes RBAC (Direct Multi-Doc YAML, Manifest Directory, Helm, or Kustomize)
 ```yaml
       # Option A: Raw YAML or manifest directory
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.1
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.2
         with:
-          version: v1.4.1
+          version: v1.4.2
           plan: k8s/manifests/          # single .yaml/.yml/.json OR entire directory
           base: k8s/baseline.yaml       # optional PR diff baseline
           fail-on-increase: 'true'
@@ -99,18 +102,18 @@ jobs:
           license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }}
 
       # Option B: Auto-render a Helm chart directly
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.1
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.2
         with:
-          version: v1.4.1
+          version: v1.4.2
           helm-chart: ./charts/my-service
           helm-values: ./charts/my-service/values-prod.yaml
           fail-on-increase: 'true'
           comment: 'true'
 
       # Option C: Auto-render a Kustomize overlay directly
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.1
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.2
         with:
-          version: v1.4.1
+          version: v1.4.2
           kustomize-dir: ./k8s/overlays/production
           fail-on-increase: 'true'
           comment: 'true'
@@ -131,8 +134,8 @@ All plans include unlimited seats. The GitHub Action runs the scanner. The priva
 | Plan | Monthly | Annual | Private CI coverage |
 |---|---:|---:|---|
 | Free | $0 | $0 | Local scans and unlimited public GitHub repositories, including public CI SARIF and scan certificates |
-| Team | $149 | $1,490 | 10 named repositories in one GitHub organization, PR checks and minimum-weight fixes |
-| Business | $799 | $7,990 | 100 named repositories across up to 3 organizations, private SARIF, scan certificates and containment |
+| Team | $149 | $1,490 | 10 named repositories in one GitHub organization, private SARIF, PR checks and minimum-weight fixes |
+| Business | $799 | $7,990 | 100 named repositories across up to 3 organizations, all Team features, scan certificates and containment |
 | Enterprise | Custom | Custom | Unlimited repositories and organizations, custom models, solver SDK and air-gapped deployment |
 
 [Compare plans](https://omniforge.biz/reasoning#pricing). Sign in to the [dashboard](https://omniforge.biz/dashboard/) to connect GitHub, select repositories and manage billing. For a private repository, choose either installation method.
