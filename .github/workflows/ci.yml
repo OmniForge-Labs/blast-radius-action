@@ -5,22 +5,22 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   dogfood-k8s-and-cfn:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
-      id-token: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
-      - name: Scan Kubernetes RBAC baseline (free public OSS CI)
+      - uses: ./public-proof
+        id: k8s
+      - name: OmniForge ${{ steps.k8s.outputs.commitment }}
         uses: ./
         with:
           plan: examples/k8s_rbac_base.json
@@ -28,7 +28,9 @@ jobs:
           sarif-out: k8s.sarif
           emit-cert: k8s.cert.json
 
-      - name: Scan AWS CloudFormation / CDK baseline (free public OSS CI)
+      - uses: ./public-proof
+        id: cfn
+      - name: OmniForge ${{ steps.cfn.outputs.commitment }}
         uses: ./
         with:
           plan: examples/cfn_iam_base.yaml

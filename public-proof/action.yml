@@ -1,0 +1,15 @@
+name: Prepare OmniForge public job proof
+description: Publish only a one-time commitment in the next scan step name
+outputs:
+  commitment:
+    description: Public SHA-256 commitment for the scan step name
+    value: ${{ steps.prepare.outputs.commitment }}
+runs:
+  using: composite
+  steps:
+    - id: prepare
+      shell: bash
+      env:
+        PUBLIC_REPO: ${{ github.event.repository.visibility == 'public' }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: node "$GITHUB_ACTION_PATH/proof.mjs" prepare

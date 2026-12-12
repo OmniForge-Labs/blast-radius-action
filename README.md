@@ -10,7 +10,7 @@ Obtain `omniforge-trust.mjs` and `release.ofpub` from a trusted checkout. Place 
 
 ```sh
 node omniforge-trust.mjs doctor
-node omniforge-trust.mjs verify-release release.ofpub v1.4.2 omniforge-linux-x86_64-musl.tar.gz
+node omniforge-trust.mjs verify-release release.ofpub v1.4.3 omniforge-linux-x86_64-musl.tar.gz
 ```
 
 To sign a certificate on a trusted computer, create a separate certificate key once. Keep the private directory out of the checkout. Send only the public record to verifiers through an independent channel.
@@ -27,97 +27,45 @@ The [MIT license](LICENSE) applies to this wrapper. The downloaded executable ha
 
 ## Quickstart
 
-The examples pin both the wrapper and scanner to v1.4.2. For private repositories, set the license key in GitHub Actions secrets. Team includes private SARIF. Omit `emit-cert` on Team. Private certificates require Business or Enterprise. Upload to GitHub code scanning also requires GitHub Code Security on private repositories.
+For **free public CI**, save the following workflow as `.github/workflows/omniforge.yml` and change `k8s/` to your input path. It checks a committed manifest on push or manual dispatch. The [workflow generator](https://omniforge.biz/docs/#github-actions) includes a sample that runs without checking out your repository.
 
-For **free public CI**, add `id-token: write` only to your trusted scan job. The Action sends a short-lived GitHub identity token to the OmniForge API. It receives a signed five-minute grant scoped to the public repository and run. No manifests, reports or cloud credentials are sent. Jobs without OIDC, including some fork pull requests, cannot obtain this grant. Do not run untrusted code or use privileged PR triggers to work around this restriction. Local scans remain offline. Paid jobs using a valid OF3 key need no public grant.
-
-### Step 1 (Optional for brownfield repos): Freeze Your Current Baseline
-Already running Argo CD, Kyverno, or legacy Terraform IAM? Freeze pre-existing paths in 1 command so CI blocks only **net-new** escalations:
-```bash
-omniforge init-baseline k8s/manifests/ -o .omniforge.toml
-```
-
-### Step 2: Add the GitHub Action
-
-#### Multi-Cloud Terraform (`terraform show -json`: AWS IAM, GCP IAM & Azure RBAC)
 ```yaml
-name: IAM Blast-Radius Gate
-on: [pull_request]
-permissions:
-  contents: read
-  id-token: write  # for public CI
-  pull-requests: write
-  security-events: write
-
+name: OmniForge
+on: [push, workflow_dispatch]
+permissions: {}
 jobs:
-  iam-gate:
+  scan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      # Generate tfplan.json via: terraform show -json tfplan > tfplan.json
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.2
+      - uses: OmniForge-Labs/blast-radius-action/public-proof@v1.4.3
+        id: proof
+      - name: OmniForge ${{ steps.proof.outputs.commitment }}
+        uses: OmniForge-Labs/blast-radius-action@v1.4.3
         with:
-          version: v1.4.2
-          plan: tfplan.json
-          fail-on-increase: 'true'
-          comment: 'true'
-          sarif-out: omniforge-iam.sarif
-          emit-cert: omniforge-iam.cert.json
-          license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }} # omit for free public repos
-
-      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
-        if: always()
-        with:
-          sarif_file: omniforge-iam.sarif
+          plan: k8s/
+          max-paths: '0'
+          sarif-out: omniforge.sarif
 ```
 
-#### AWS CloudFormation / CDK / SAM (`template.yaml` or `cdk synth` JSON)
-```yaml
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.2
-        with:
-          version: v1.4.2
-          plan: cdk.out/MyStack.template.json   # or template.yaml / infra-cfn/
-          base: infra/baseline-template.yaml    # optional PR diff baseline
-          fail-on-increase: 'true'
-          comment: 'true'
-          sarif-out: omniforge-cfn.sarif
-          emit-cert: omniforge-cfn.cert.json
-          license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }}
-```
+**Upgrading from v1.4.2**. Replace the single scan with both steps and remove the identity permission from the public job. Keep the scan name exactly as shown. Each scan needs its own proof and unique step ID. Existing v1.4.2 workflows still require their original permissions.
 
-#### Kubernetes RBAC (Direct Multi-Doc YAML, Manifest Directory, Helm, or Kustomize)
-```yaml
-      # Option A: Raw YAML or manifest directory
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.2
-        with:
-          version: v1.4.2
-          plan: k8s/manifests/          # single .yaml/.yml/.json OR entire directory
-          base: k8s/baseline.yaml       # optional PR diff baseline
-          fail-on-increase: 'true'
-          comment: 'true'
-          sarif-out: omniforge-k8s.sarif
-          emit-cert: omniforge-k8s.cert.json
-          license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }}
+The first step hashes a fresh random value together with the job identifiers, timestamp and commit hashes. Only the hash appears in the step name. The next step sends the one-time value and those fields to OmniForge, which checks the running step through GitHub’s public API. A signed grant covers one repository, run, attempt and commit for five minutes. No GitHub token, plan or report goes to OmniForge. If the job is unavailable or rate-limited, retry later or run locally. Never add cloud credentials to fix verification.
 
-      # Option B: Auto-render a Helm chart directly
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.2
-        with:
-          version: v1.4.2
-          helm-chart: ./charts/my-service
-          helm-values: ./charts/my-service/values-prod.yaml
-          fail-on-increase: 'true'
-          comment: 'true'
+**Other inputs**
 
-      # Option C: Auto-render a Kustomize overlay directly
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.2
-        with:
-          version: v1.4.2
-          kustomize-dir: ./k8s/overlays/production
-          fail-on-increase: 'true'
-          comment: 'true'
-```
+- Use `plan: template.yaml` for CloudFormation or a synthesised CDK template. To compare with an earlier version, add `base: baseline.yaml`.
+- For Terraform, generate JSON with `terraform show -json tfplan` in a separate trusted environment. Only use sanitised fixtures in public CI. Keep sensitive plans out of Git.
+- For trusted charts or overlays, replace `plan` with `helm-chart` and optional `helm-values`, or with `kustomize-dir`. Prefer pre-rendered manifests.
+- To capture the current baseline, review the output of `omniforge init-baseline k8s/ -o .omniforge.toml` before committing it.
+
+**Private offline CI**. Omit the proof step and dynamic name. Supply `license-key` from the repository’s OF3 secret on trusted changes. Use a verified preinstalled `binary-path` for offline operation. This job needs only read access. For optional private on-demand delivery, use the dashboard’s separate pinned workflow. Only that job needs `id-token: write`. Review applicable cloud trust policies before opting in.
+
+**Reporting**. Use the job summary by default. Writing a SARIF file needs no GitHub write permission. Keep publishing in separate trusted jobs with only the required write permission for comments or Code Scanning. The legacy `comment` option is off by default and runs only for same-repository pull requests. Enabling it requires write permission on the scan itself.
 
 ---
 
