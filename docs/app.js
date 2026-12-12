@@ -1,17 +1,3 @@
-// Configure your live Stripe Payment Link URLs when ready (until replaced, buttons automatically
-// route to a working GitHub Pro License / Instant Trial Request form so zero links are ever broken):
-const CHECKOUT_URLS = {
-  "pro-monthly": "https://buy.stripe.com/REPLACE_PRO_MONTHLY",
-  "pro-annual": "https://buy.stripe.com/REPLACE_PRO_ANNUAL",
-};
-
-const FALLBACK_LICENSE_URLS = {
-  "pro-monthly":
-    "https://github.com/OmniForge-Labs/blast-radius-action/issues/new?title=OmniForge+Pro+Org+License+Request+(%24149%2Fmo)&body=GitHub+Org+Name%3A+%0ABilling+Email%3A+%0AStack+(Terraform+%2F+CDK+%2F+K8s+RBAC)%3A+%0A",
-  "pro-annual":
-    "https://github.com/OmniForge-Labs/blast-radius-action/issues/new?title=OmniForge+Pro+Org+Annual+License+Request+(%241%2C490%2Fyr)&body=GitHub+Org+Name%3A+%0ABilling+Email%3A+%0AStack+(Terraform+%2F+CDK+%2F+K8s+RBAC)%3A+%0A",
-};
-
 const DEMOS = {
   kyverno: {
     cmd: "omniforge blast-radius kyverno-install.yaml --no-config --markdown",
@@ -176,13 +162,6 @@ function selectTab(key) {
 
 document.querySelectorAll(".tab").forEach((btn) => {
   btn.addEventListener("click", () => selectTab(btn.dataset.tab));
-});
-
-document.querySelectorAll("[data-checkout]").forEach((a) => {
-  const k = a.dataset.checkout;
-  const raw = CHECKOUT_URLS[k];
-  const url = raw && !raw.includes("REPLACE_") ? raw : FALLBACK_LICENSE_URLS[k];
-  if (url) a.setAttribute("href", url);
 });
 
 selectTab("kyverno");

@@ -1,13 +1,30 @@
 name: 'OmniForge IAM & K8s RBAC Blast-Radius Gate'
-description: 'Block AWS, GCP, Azure Terraform, CFN & K8s privilege escalations in <1 ms with exact smallest fixes & audit proofs.'
+description: 'Review Terraform, CloudFormation and Kubernetes permission changes and find fixes in pull requests.'
 branding:
   icon: 'shield'
   color: 'blue'
 
 inputs:
   plan:
-    description: 'Path to `terraform show -json` plan, Kubernetes RBAC `.yaml`/`.yml`/`.json` manifest, K8s manifest directory, or `.hgr` file'
-    required: true
+    description: 'Path to `terraform show -json` plan (AWS/GCP/Azure), AWS CloudFormation/CDK YAML/JSON, Kubernetes RBAC manifest/dir, or `.hgr` file (omit when using helm-chart or kustomize-dir)'
+    required: false
+    default: ''
+  helm-chart:
+    description: 'Optional Helm chart directory or chart ref to auto-render via `helm template` before scanning'
+    required: false
+    default: ''
+  helm-values:
+    description: 'Optional comma-separated list of Helm values files (`-f`) passed to `helm template`'
+    required: false
+    default: ''
+  helm-release:
+    description: 'Release name passed to `helm template` when `helm-chart` is set'
+    required: false
+    default: 'omniforge-scan'
+  kustomize-dir:
+    description: 'Optional Kustomize overlay directory to auto-render via `kustomize build` / `kubectl kustomize` before scanning'
+    required: false
+    default: ''
   base:
     description: 'Optional explicit base state/plan/manifest (omit for automatic single-file Terraform plan diffing)'
     required: false
@@ -29,11 +46,11 @@ inputs:
     required: false
     default: ''
   sarif-out:
-    description: 'Optional path to write SARIF 2.1.0 report for GitHub Code Scanning (Pro on private repos; free on public repos)'
+    description: 'Optional path to write SARIF 2.1.0 report for GitHub Code Scanning (Business or Enterprise for private repositories, free for public repositories)'
     required: false
     default: ''
   emit-cert:
-    description: 'Optional path to write zero-trust #MHS compliance proof bundle JSON (Pro on private repos; free on public repos)'
+    description: 'Optional path to write the scan certificate JSON (Business or Enterprise for private repositories, free for public repositories)'
     required: false
     default: ''
   license-key:
@@ -49,7 +66,7 @@ inputs:
     required: false
     default: 'default'
   version:
-    description: 'OmniForge release tag to download (e.g. v0.1.0 or latest)'
+    description: 'Scanner release tag, or latest. Pin a reviewed version for reproducible builds.'
     required: false
     default: 'latest'
   repo:
@@ -76,7 +93,7 @@ outputs:
     description: 'Total detected escalation paths in head plan/manifest'
     value: ${{ steps.scan.outputs.n-escalation-paths }}
   min-remediation-cost:
-    description: 'Verified minimum-cost remediation weight'
+    description: 'Recommended remediation weight'
     value: ${{ steps.scan.outputs.min-remediation-cost }}
   exact-mhs-count:
     description: 'Exact number of minimal hitting sets (#MHS)'
@@ -124,10 +141,13 @@ runs:
             ;;
         esac
 
-        CACHE_ROOT="${RUNNER_TOOL_CACHE:-/tmp}/omniforge/${INPUT_VERSION}/${ASSET%.tar.gz}"
-        if [ -x "${CACHE_ROOT}/omniforge" ]; then
-          echo "bin=${CACHE_ROOT}/omniforge" >> "$GITHUB_OUTPUT"
-          exit 0
+        if [[ ! "$INPUT_REPO" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ || "$INPUT_REPO" == */.. || "$INPUT_REPO" == */. ]]; then
+          echo "::error::Invalid scanner repository"
+          exit 1
+        fi
+        if [[ "$INPUT_VERSION" != latest && ! "$INPUT_VERSION" =~ ^v[0-9]+([.][0-9]+){0,2}(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$ ]]; then
+          echo "::error::Invalid scanner version"
+          exit 1
         fi
 
         TMP_DIR="$(mktemp -d)"
@@ -138,32 +158,92 @@ runs:
         else
           BASE_URL="https://github.com/${INPUT_REPO}/releases/download/${INPUT_VERSION}"
         fi
-        AUTH_HEADER=()
-        if [ -n "$GH_TOKEN" ]; then
-          AUTH_HEADER=(-H "Authorization: Bearer ${GH_TOKEN}")
-        fi
-        curl -fsSL "${AUTH_HEADER[@]}" "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${ASSET}"
-        curl -fsSL "${AUTH_HEADER[@]}" "${BASE_URL}/SHA256SUMS.txt" -o "${TMP_DIR}/SHA256SUMS.txt" || true
-
-        if [ -f "${TMP_DIR}/SHA256SUMS.txt" ]; then
-          EXPECTED="$(grep -E "[ *]${ASSET}$" "${TMP_DIR}/SHA256SUMS.txt" | awk '{print $1}' | head -n1 || true)"
-          if [ -n "$EXPECTED" ]; then
-            if command -v sha256sum >/dev/null 2>&1; then
-              ACTUAL="$(sha256sum "${TMP_DIR}/${ASSET}" | awk '{print $1}')"
-            else
-              ACTUAL="$(shasum -a 256 "${TMP_DIR}/${ASSET}" | awk '{print $1}')"
-            fi
-            if [ "$EXPECTED" != "$ACTUAL" ]; then
-              echo "::error::SHA256 mismatch for ${ASSET} (expected ${EXPECTED}, got ${ACTUAL})"
-              exit 1
-            fi
+        # Bash 3.2 on macOS treats an empty array as unset under nounset.
+        download() {
+          if [ -n "$GH_TOKEN" ]; then
+            curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" "${BASE_URL}/$1" -o "${TMP_DIR}/$1"
+          else
+            curl -fsSL "${BASE_URL}/$1" -o "${TMP_DIR}/$1"
           fi
+        }
+        download "$ASSET"
+        download SHA256SUMS.txt
+
+        # Require a single digest for the exact archive name, including on repeat runs.
+        EXPECTED="$(awk -v file="$ASSET" '
+          $2 == file || $2 == "*" file {
+            if (NF != 2 || length($1) != 64 || $1 !~ /^[[:xdigit:]]+$/) exit 1
+            digest = tolower($1)
+            count++
+          }
+          END { if (count != 1) exit 1; print digest }
+        ' "$TMP_DIR/SHA256SUMS.txt")" || {
+          echo "::error::Missing, invalid or ambiguous checksum for $ASSET"
+          exit 1
+        }
+        if command -v sha256sum >/dev/null 2>&1; then
+          ACTUAL="$(sha256sum "$TMP_DIR/$ASSET" | awk '{print $1}')"
+        else
+          ACTUAL="$(shasum -a 256 "$TMP_DIR/$ASSET" | awk '{print $1}')"
+        fi
+        if [ "$EXPECTED" != "$ACTUAL" ]; then
+          echo "::error::SHA256 mismatch for $ASSET"
+          exit 1
         fi
 
-        mkdir -p "$CACHE_ROOT"
-        tar -xzf "${TMP_DIR}/${ASSET}" -C "$CACHE_ROOT"
-        chmod +x "${CACHE_ROOT}/omniforge"
-        echo "bin=${CACHE_ROOT}/omniforge" >> "$GITHUB_OUTPUT"
+        # Use a separate directory for this invocation. Never trust an old runner cache.
+        INSTALL_DIR="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/omniforge.XXXXXXXX")"
+        tar -xOzf "$TMP_DIR/$ASSET" omniforge > "$INSTALL_DIR/omniforge"
+        test -s "$INSTALL_DIR/omniforge"
+        chmod 700 "$INSTALL_DIR/omniforge"
+        echo "bin=$INSTALL_DIR/omniforge" >> "$GITHUB_OUTPUT"
+
+    - name: Render Helm or Kustomize manifests (if configured)
+      id: prepare
+      shell: bash
+      env:
+        INPUT_PLAN: ${{ inputs.plan }}
+        INPUT_HELM_CHART: ${{ inputs.helm-chart }}
+        INPUT_HELM_VALUES: ${{ inputs.helm-values }}
+        INPUT_HELM_RELEASE: ${{ inputs.helm-release }}
+        INPUT_KUSTOMIZE_DIR: ${{ inputs.kustomize-dir }}
+      run: |
+        set -euo pipefail
+        OUT_DIR="${RUNNER_TEMP:-/tmp}/omniforge-blast-radius"
+        mkdir -p "$OUT_DIR"
+        RENDERED="${OUT_DIR}/rendered-manifests.yaml"
+
+        if [ -n "$INPUT_HELM_CHART" ]; then
+          if ! command -v helm >/dev/null 2>&1; then
+            echo "::error::helm-chart was specified, but 'helm' CLI is not installed on this runner"
+            exit 1
+          fi
+          HELM_ARGS=(template "$INPUT_HELM_RELEASE" "$INPUT_HELM_CHART")
+          if [ -n "$INPUT_HELM_VALUES" ]; then
+            IFS=',' read -r -a VAL_FILES <<< "$INPUT_HELM_VALUES"
+            for vf in "${VAL_FILES[@]}"; do
+              vf_trimmed="$(echo "$vf" | xargs)"
+              [ -n "$vf_trimmed" ] && HELM_ARGS+=(-f "$vf_trimmed")
+            done
+          fi
+          helm "${HELM_ARGS[@]}" > "$RENDERED"
+          echo "target=${RENDERED}" >> "$GITHUB_OUTPUT"
+        elif [ -n "$INPUT_KUSTOMIZE_DIR" ]; then
+          if command -v kustomize >/dev/null 2>&1; then
+            kustomize build "$INPUT_KUSTOMIZE_DIR" > "$RENDERED"
+          elif command -v kubectl >/dev/null 2>&1; then
+            kubectl kustomize "$INPUT_KUSTOMIZE_DIR" > "$RENDERED"
+          else
+            echo "::error::kustomize-dir was specified, but neither 'kustomize' nor 'kubectl' is installed on this runner"
+            exit 1
+          fi
+          echo "target=${RENDERED}" >> "$GITHUB_OUTPUT"
+        elif [ -n "$INPUT_PLAN" ]; then
+          echo "target=${INPUT_PLAN}" >> "$GITHUB_OUTPUT"
+        else
+          echo "::error::Specify one of 'plan', 'helm-chart', or 'kustomize-dir'"
+          exit 1
+        fi
 
     - name: Run OmniForge Blast-Radius Scan
       id: scan
@@ -172,7 +252,7 @@ runs:
         OMNIFORGE_BIN: ${{ steps.install.outputs.bin }}
         OMNIFORGE_LICENSE_KEY: ${{ inputs.license-key }}
         GITHUB_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
-        INPUT_PLAN: ${{ inputs.plan }}
+        INPUT_PLAN: ${{ steps.prepare.outputs.target }}
         INPUT_BASE: ${{ inputs.base }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_FAIL_ON_INCREASE: ${{ inputs.fail-on-increase }}
@@ -225,7 +305,7 @@ runs:
 
     - name: Post or update sticky PR comment
       if: inputs.comment == 'true' && github.event_name == 'pull_request' && steps.scan.outputs.report-markdown != ''
-      uses: actions/github-script@v7
+      uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
       with:
         github-token: ${{ inputs.github-token }}
         script: |
@@ -260,7 +340,7 @@ runs:
           echo "::error::OmniForge blast-radius gate FAILED (see step summary or PR comment for verified minimum-cost remediation)"
           exit 2
         elif [ "${SCAN_EXIT_CODE}" -eq 3 ]; then
-          echo "::error::OmniForge Pro license required for private-repo CI / SARIF / compliance certificates. Get an instant offline key at https://omniforge.dev/pricing"
+          echo "::error::Check your licence and repository allocation. Private SARIF and certificates require Business or Enterprise. https://omniforge.biz/reasoning#pricing"
           exit 3
         elif [ "${SCAN_EXIT_CODE}" -ne 0 ]; then
           echo "::error::OmniForge scan errored with exit code ${SCAN_EXIT_CODE}"

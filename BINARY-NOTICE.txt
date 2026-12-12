@@ -1,0 +1,12 @@
+OmniForge scanner binary
+Copyright (c) 2026 OmniForge Labs. All rights reserved.
+
+The MIT license covers the GitHub Action wrapper. The separately distributed
+OmniForge scanner executable is proprietary. You may run the public scanner
+locally and in public GitHub repositories free of charge. Use in private CI
+requires an applicable OmniForge license. A subscription covers the repositories
+and features specified in your plan. No source or redistribution rights to
+the executable are granted by the wrapper's MIT license.
+
+The standalone OmniForge verifier has its own MIT license.
+For license questions, contact hello@omniforge.biz.

@@ -1,15 +1,14 @@
 # OmniForge IAM & Kubernetes RBAC Blast-Radius Gate
 
-**Sub-millisecond, mathematically verified privilege-escalation PR gates for AWS Terraform (`terraform show -json`), AWS CloudFormation / CDK / SAM (`.yaml`/`.yml`/`.json`), and Kubernetes RBAC (`.yaml`/`.yml`/`.json`/directories).**
+Review permission changes in Terraform plans, AWS CloudFormation templates and Kubernetes manifests. The scanner reports which paths changed and recommends grants to review. It never applies changes.
 
-- **Zero LLM tokens. Zero hallucinations.** Exact graph + Minimal Hitting Set (`#MHS`) solver compiled to a single ~1.5 MB static binary.
-- **Zero data custody.** Runs 100% inside your GitHub Actions runner — your Terraform plans, AWS ARNs, and K8s manifests never leave your CI.
-- **Verified minimum-cost fixes.** Doesn't just scream "overprivileged" — computes the exact smallest/cheapest set of bindings or policy attachments to revoke, verified before reporting.
-- **Zero-trust audit proof bundles.** Emits offline-verifiable `omniforge_mhs_cert_v1` mathematical certificates (independently auditable with the MIT-licensed [`omniforge-verifier`](https://github.com/OmniForge-Labs/omniforge-verifier)) + native **SARIF 2.1.0** for GitHub Code Scanning.
+The Action downloads a scanner and checks the archive against the release's SHA-256 manifest. It stops if the matching checksum is missing, ambiguous or incorrect. A checksum from the same release detects file corruption. For reproducibility, pin both the Action commit and its `version` input to reviewed releases. With `binary-path`, you supply and verify the executable yourself.
 
----
+The [MIT license](LICENSE) applies to this wrapper. The downloaded executable has [separate terms](BINARY-NOTICE.txt). The [standalone verifier](https://github.com/OmniForge-Labs/omniforge-verifier) is available under MIT.
 
-## 10-Second Quickstart
+## Quickstart
+
+The examples pin both the wrapper and scanner to v1.3.0. For private repositories, set the license key in GitHub Actions secrets. Remove the SARIF and certificate options and upload step if your plan excludes private exports.
 
 ### Step 1 (Optional for brownfield repos): Freeze Your Current Baseline
 Already running Argo CD, Kyverno, or legacy Terraform IAM? Freeze pre-existing paths in 1 command so CI blocks only **net-new** escalations:
@@ -19,7 +18,7 @@ omniforge init-baseline k8s/manifests/ -o .omniforge.toml
 
 ### Step 2: Add the GitHub Action
 
-#### AWS Terraform (`terraform show -json`, incl. `terraform-aws-modules`)
+#### Multi-Cloud Terraform (`terraform show -json`: AWS IAM, GCP IAM & Azure RBAC)
 ```yaml
 name: IAM Blast-Radius Gate
 on: [pull_request]
@@ -34,8 +33,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Generate tfplan.json via: terraform show -json tfplan > tfplan.json
-      - uses: OmniForge-Labs/blast-radius-action@v1
+      - uses: OmniForge-Labs/blast-radius-action@v1.3.0
         with:
+          version: v1.3.0
           plan: tfplan.json
           fail-on-increase: 'true'
           comment: 'true'
@@ -51,8 +51,9 @@ jobs:
 
 #### AWS CloudFormation / CDK / SAM (`template.yaml` or `cdk synth` JSON)
 ```yaml
-      - uses: OmniForge-Labs/blast-radius-action@v1
+      - uses: OmniForge-Labs/blast-radius-action@v1.3.0
         with:
+          version: v1.3.0
           plan: cdk.out/MyStack.template.json   # or template.yaml / infra-cfn/
           base: infra/baseline-template.yaml    # optional PR diff baseline
           fail-on-increase: 'true'
@@ -62,10 +63,12 @@ jobs:
           license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }}
 ```
 
-#### Kubernetes RBAC (Direct Multi-Doc YAML or Manifest Directory)
+#### Kubernetes RBAC (Direct Multi-Doc YAML, Manifest Directory, Helm, or Kustomize)
 ```yaml
-      - uses: OmniForge-Labs/blast-radius-action@v1
+      # Option A: Raw YAML or manifest directory
+      - uses: OmniForge-Labs/blast-radius-action@v1.3.0
         with:
+          version: v1.3.0
           plan: k8s/manifests/          # single .yaml/.yml/.json OR entire directory
           base: k8s/baseline.yaml       # optional PR diff baseline
           fail-on-increase: 'true'
@@ -73,36 +76,47 @@ jobs:
           sarif-out: omniforge-k8s.sarif
           emit-cert: omniforge-k8s.cert.json
           license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }}
+
+      # Option B: Auto-render a Helm chart directly
+      - uses: OmniForge-Labs/blast-radius-action@v1.3.0
+        with:
+          version: v1.3.0
+          helm-chart: ./charts/my-service
+          helm-values: ./charts/my-service/values-prod.yaml
+          fail-on-increase: 'true'
+          comment: 'true'
+
+      # Option C: Auto-render a Kustomize overlay directly
+      - uses: OmniForge-Labs/blast-radius-action@v1.3.0
+        with:
+          version: v1.3.0
+          kustomize-dir: ./k8s/overlays/production
+          fail-on-increase: 'true'
+          comment: 'true'
 ```
 
 ---
 
-## Real-World Scan Benchmarks (11 Popular CNCF & OSS Manifests — 19.6 MB)
+## Reading the result
 
-Measured directly on official production install manifests (`omniforge blast-radius <manifest.yaml> --no-config`), including Kubernetes `ClusterRole` `aggregationRule` resolution:
+A finding is a match against the supported rules and the files supplied. Review the impact on deployed workloads before removing a grant. A minimum is proven only when the report says so. Scan certificates cover the number of minimal fixes for a supplied graph. They do not verify input extraction or the cost of a fix.
 
-| Project | Manifest Size | Escalation Paths | Min Fix Cost | Exact `#MHS` Alternatives | Solve Time | Critical Targets |
-|---|---:|---:|---:|---:|---:|---|
-| **`argoproj/argo-cd`** | 2.09 MB | 13 | 9 | `512` | **0.342 ms** | `cluster-admin`, `control-plane-takeover`, `rbac-escalation`, `secrets`, `workload-exec` |
-| **`kyverno/kyverno`** *(incl. 4 `aggregationRule` ClusterRoles)* | 5.75 MB | 7 | 7 | `128` | **0.294 ms** | `control-plane-takeover`, `rbac-escalation`, `secrets` |
-| **`cert-manager/cert-manager`** | 1.01 MB | 9 | 7 | `128` | **0.282 ms** | `control-plane-takeover`, `secrets`, `workload-exec` |
-| **`fluxcd/flux2`** | 375 KB | 9 | 2 | `2` | **0.254 ms** | `cluster-admin`, `secrets` |
-| **`tektoncd/pipeline`** | 1.55 MB | 7 | 5 | `32` | **0.311 ms** | `control-plane-takeover`, `secrets`, `workload-exec` |
-| **`envoyproxy/gateway`** | 4.19 MB | 5 | 4 | `16` | **0.356 ms** | `control-plane-takeover`, `secrets`, `workload-exec` |
-| **`kubernetes/ingress-nginx`** | 16 KB | 4 | 4 | `16` | **0.194 ms** | `control-plane-takeover`, `secrets` |
-| **`metallb/metallb`** | 91 KB | 4 | 3 | `8` | **0.294 ms** | `control-plane-takeover`, `secrets` |
-| **`prometheus-operator`** | 4.54 MB | 2 | 1 | `2` | **0.332 ms** | `secrets`, `workload-exec` |
-| **`bitnami-labs/sealed-secrets`** | 11 KB | 2 | 6 | `4` | **0.275 ms** | `secrets` |
-| **`kubernetes-sigs/metrics-server`** | 1.7 KB | **0** | 0 | `1` | **0.214 ms** | *(0 false positives — clean baseline)* |
+See [scanner coverage](https://omniforge.biz/reasoning#coverage) and [measured benchmarks](https://omniforge.biz/benchmarks).
 
----
+## Pricing
 
-## Pricing (Zero-Ops Offline Licensing)
+All plans include unlimited seats. The GitHub Action runs the scanner. The private Terraform and CI containment engine is available to Business and Enterprise accounts through the [dashboard](https://omniforge.biz/dashboard/).
 
-| Tier | Price | What's Included |
-|---|---:|---|
-| **Open Source / Public Repos** | **$0** | Unlimited runs on public GitHub repositories, Markdown PR comments, SARIF, and offline `verify-cert` auditing. |
-| **Pro Org (Private CI)** | **$149 / org / mo** | Unlimited private repositories, native SARIF 2.1.0 Security tab integration, `.omniforge.toml` allowlists & cost overrides, downloadable `omniforge_mhs_cert_v1` SOC2/ISO 27001 proof bundles. Instant offline RSA-2048 license key via Stripe Payment Link. |
-| **Enterprise / Offline SDK** | **Custom ($5k–$25k/yr)** | Air-gapped binaries, Python/C FFI SDK, ISO 26262 exact `BigRat` fault-tree Birnbaum importance & BNN robustness certificates. |
+| Plan | Monthly | Annual | Private CI coverage |
+|---|---:|---:|---|
+| Free | $0 | $0 | Local scans and unlimited public GitHub repositories, including public CI SARIF and scan certificates |
+| Team | $149 | $1,490 | 10 named repositories in one GitHub organization, PR checks and minimum-weight fixes |
+| Business | $799 | $7,990 | 100 named repositories across up to 3 organizations, private SARIF, scan certificates and containment |
+| Enterprise | Custom | Custom | Unlimited repositories and organizations, custom models, solver SDK and air-gapped deployment |
+
+[Compare plans](https://omniforge.biz/reasoning#pricing). Sign in to the [dashboard](https://omniforge.biz/dashboard/) to connect GitHub, select repositories and manage billing. For a private repository, choose either installation method.
+
+- On a protected main branch, use the pinned workflow from the dashboard for GitHub-hosted checks of reviewed plan files. It verifies a signed release and downloads the engine on demand with a short-lived job licence. No installation or saved key is needed.
+- For pull requests and exports, store the downloaded licence as an Actions secret. Use a trusted runner and keep private plans, licences and engines out of Git. Use the separate Business engine for custom containment models.
 
 Verify your license offline anytime: `omniforge license-status`.

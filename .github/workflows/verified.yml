@@ -1,0 +1,104 @@
+name: OmniForge verified private check
+'on':
+  workflow_call:
+    inputs:
+      account:
+        type: string
+        required: true
+      plan:
+        type: string
+        required: true
+      base:
+        type: string
+        default: ''
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  scan:
+    if: github.event.repository.private && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify job identity, signed release and repository grant
+        env:
+          ACCOUNT: ${{ inputs.account }}
+          PLAN: ${{ inputs.plan }}
+          BASE: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module <<'OMNIFORGE'
+          import {createHash,verify,createPublicKey} from 'node:crypto';
+          import {mkdtempSync,rmSync,writeFileSync,realpathSync,statSync,appendFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {execFileSync,spawnSync} from 'node:child_process';
+          const api = 'https://omniforge.biz/api/ci/engine';
+          const manifest = 'eyJvcmlnaW4iOiJodHRwczovL29tbmlmb3JnZS5iaXoiLCJ2ZXJzaW9uIjoiMS4zLjAiLCJwbGF0Zm9ybSI6ImxpbnV4LXg4Nl82NC1tdXNsIiwiYXJjaGl2ZXMiOnsic2Nhbm5lciI6ImJkNTY3YTE5OTU4OWFkMTNmMDcxZjFiM2U4MGIwYTkwZjZiYTNmNGMyZTcyMjIwZDY4Yjc2ZTk4MjQ0NmZiODMiLCJidXNpbmVzcyI6IjI3NzFhOTA2MmEyYmYyOTZjMDA2MDdlNmJmN2I5Y2M2YzA1OGYzMGM1MzU5YWNjOTFmYzgzZWM3MWU0MDkzNzIifX0=';
+          const signature = 'OB3ZD+w9yVnQKbLgerL8buy8N3p8HAerb5YeSE6R3g3dBdfM/GSUxqFpLGpGShqCeLGteHvYWslERUDa1gGBAw==';
+          const key = createPublicKey({key: Buffer.from('MCowBQYDK2VwAyEAaIwLmhVkPVf9tIrc41IZw2Nm33WrPZTvRBZ4pwFtGx8=','base64'),format:'der',type:'spki'});
+          const env = process.env;
+          function check(value, issue) { if (!value) throw new Error(issue); }
+          function source(file) {
+            check(/^[a-zA-Z0-9_.][a-zA-Z0-9_.\/-]{0,254}$/.test(file) && !file.split('/').includes('..'), 'Invalid input path');
+            const path = realpathSync(file);
+            check(path.startsWith(realpathSync('.')+'/') && statSync(path).isFile(), 'Expected a checked-in input file');
+            return path;
+          }
+          async function request(url,options) {
+            const response = await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(30000)});
+            check(response.ok, 'Request denied, HTTP '+response.status);
+            return response;
+          }
+          const work = mkdtempSync(join(env.RUNNER_TEMP,'of-job-'));
+          let phase = 'release approval';
+          try {
+            const approved = Buffer.from(manifest,'base64');
+            check(verify(null,approved,key,Buffer.from(signature,'base64')), 'Bad release signature');
+            const release = JSON.parse(approved);
+            check(release.origin + '/api/ci/engine' === api && release.platform === 'linux-x86_64-musl', 'Wrong release channel');
+            phase = 'plan inputs';
+            const args = ['blast-radius',source(env.PLAN),'--fail-on-increase','--no-config'];
+            if(env.BASE) args.push('--base',source(env.BASE));
+            phase = 'GitHub identity';
+            const oidc = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
+            oidc.searchParams.set('audience',api);
+            const {value} = await (await request(oidc,{headers:{Authorization:'Bearer '+env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}})).json();
+            phase = 'repository entitlement';
+            const grant = await (await request(api,{method:'POST',body:JSON.stringify({account:env.ACCOUNT}),
+              headers:{'Authorization':'Bearer '+value,'Content-Type':'application/json'}})).json();
+            check(['business','scanner'].includes(grant.edition) && grant.version === release.version &&
+              release.archives[grant.edition] === grant.sha256, 'Unapproved edition or version');
+            phase = 'archive verification';
+            const url = new URL(grant.url);
+            check(url.protocol === 'https:' && url.hostname.endsWith('.amazonaws.com'), 'Unexpected package origin');
+            const archive = Buffer.from(await (await request(url)).arrayBuffer());
+            check(createHash('sha256').update(archive).digest('hex') === grant.sha256, 'Digest mismatch');
+            const binary = join(work,'omniforge');
+            const isolated = {PATH:'/usr/bin:/bin',CI:'true',GITHUB_ACTIONS:'true',
+              GITHUB_REPOSITORY:env.GITHUB_REPOSITORY,GITHUB_REPOSITORY_VISIBILITY:'private'};
+            writeFileSync(binary,execFileSync('/usr/bin/tar',['-xzOf','-','omniforge'],
+              {input:archive,cwd:work,env:isolated,maxBuffer:32*1024*1024}),{mode:0o700,flag:'wx'});
+            phase = 'licence verification';
+            isolated.OMNIFORGE_LICENSE_KEY=grant.license;
+            const opts = {env:isolated,cwd:work,timeout:60000,maxBuffer:32*1024*1024};
+            const status=JSON.parse(execFileSync(binary,['license-status'],opts));
+            check(status.valid && status.version === release.version && status.commercial_gate_enforced &&
+              status.license.allocation.repositories === 1 && status.license.tier === (grant.edition==='scanner'?'team':'business'),
+              'Invalid job licence');
+            phase = 'Terraform check';
+            const scan=spawnSync(binary,args,opts);
+            check(scan.status===0 || scan.status===2, 'No decision');
+            const verdict=scan.status===0?'Accepted':'Blocked';
+            const summary='OmniForge '+release.version+' · '+grant.edition+' · '+verdict;
+            console.log(summary);
+            appendFileSync(env.GITHUB_STEP_SUMMARY,summary+'\n');
+            process.exitCode=scan.status;
+          } catch(error) {
+            console.error('OmniForge could not complete '+phase+(error.message?.match(/HTTP [0-9]{3}/)?.[0] ? ' ('+error.message.match(/HTTP [0-9]{3}/)[0]+')':''));
+            process.exitCode=1;
+          } finally { rmSync(work,{recursive:true,force:true}); }
+          OMNIFORGE
