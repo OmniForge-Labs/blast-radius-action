@@ -3,11 +3,11 @@ const DEMOS = {
     cmd: "omniforge blast-radius kyverno-install.yaml --no-config --markdown",
     title: "Kyverno 5.75 MB Official Manifest (Aggregated ClusterRoles)",
     summary:
-      "Most YAML scanners miss Kyverno's cluster-wide permissions because they are assembled dynamically via aggregationRule.clusterRoleSelectors. OmniForge resolves label selectors to fixpoint in 0.404 ms.",
+      "This scan follows Kubernetes role aggregation to show which permissions each controller receives.",
     bullets: [
       "Caught 3 hidden cluster-wide control-plane & RBAC escalations via aggregationRule",
       "Computed exact #MHS = 128 alternative minimal remediation sets",
-      "Verified minimum-cost revocation set of 7 bindings (recommended_fix_verified: true)",
+      "The scanner checked that the seven recommended changes cover every reported path.",
       "Freeze baseline in 1 command: omniforge init-baseline kyverno.yaml -o .omniforge.toml",
     ],
     badges: ["0.404 ms solve", "5.75 MB YAML", "7 paths", "#MHS = 128"],
@@ -31,12 +31,12 @@ const DEMOS = {
     cmd: "omniforge blast-radius argocd-install.yaml --sarif argo.sarif --emit-cert argo.cert.json",
     title: "ArgoCD 2.09 MB Official Install Manifest",
     summary:
-      "Full multi-document YAML parse across CRDs, ConfigMaps, ClusterRoles, and RoleBindings with instant SARIF 2.1.0 + zero-trust proof bundle generation.",
+      "This example reads a multi-document manifest and exports SARIF and a scan certificate. Use a verified public GitHub job or a Business or Enterprise licence for both exports.",
     bullets: [
       "13 privilege-escalation paths across 5 critical targets (incl. cluster-admin)",
       "Exact #MHS = 512 minimal hitting sets via parallel-twin kernelization",
-      "Verified minimum remediation set: 9 bindings in 0.418 ms",
-      "Emits 4 KB offline-auditable omniforge_mhs_cert_v1 compliance certificate",
+      "Recommended changes to nine bindings",
+      "A count certificate supports independent offline verification",
     ],
     badges: ["0.418 ms solve", "2.09 MB YAML", "13 paths", "#MHS = 512"],
     output: `{
@@ -66,9 +66,9 @@ const DEMOS = {
       "Blocks PR with exit code 2 when new IAM escalation paths appear",
       "Resolves (known after apply) policy attachments via configuration.expressions",
       "Zero AWS credentials or cloud API calls needed — runs offline on plan JSON",
-      "Weighted minimum-cost remediation respects .omniforge.toml disruption weights",
+      "The recommendation uses the weights in .omniforge.toml",
     ],
-    badges: ["0.036 ms PR gate", "Exit 2 on regression", "SARIF 2.1.0", "terraform-aws-modules"],
+    badges: ["0.036 ms solve", "Exit 2 on regression", "SARIF 2.1.0", "terraform-aws-modules"],
     output: `## OmniForge Blast-Radius & Minimal Remediation Scan — FAIL
 
 | Metric | Value |
@@ -89,13 +89,13 @@ const DEMOS = {
     cmd: "omniforge blast-radius flux2-install.yaml --no-config --markdown",
     title: "Flux v2 GitOps Manifest (Exact Minimal Cut)",
     summary:
-      "9 escalation paths across multiple controllers collapse to just 2 exact revocations — demonstrating why exact Minimal Hitting Set optimization beats noisy flat vulnerability lists.",
+      "Two shared changes cover the nine paths reported across these controllers.",
     bullets: [
       "9 distinct escalation paths collapse to minimum remediation cost = 2",
       "Identifies shared ClusterRoleBinding/cluster-reconciler granting cluster-admin",
       "Exact #MHS = 2 verified in 0.311 ms",
     ],
-    badges: ["0.311 ms solve", "9 paths -> 2 fixes", "Zero noise"],
+    badges: ["0.311 ms solve", "9 paths -> 2 fixes", "Two changes to review"],
     output: `## OmniForge Blast-Radius & Minimal Remediation Scan — PASS
 
 | Metric | Value |

@@ -41,7 +41,7 @@
         <div class="wrap">
           <h2>Earlier scan examples</h2>
           <p class="sub">
-            Timings show solver time only. See <a href="https://omniforge.biz/reasoning/">current scanner output and limits</a>.
+            Timings show solver time only. See <a href="https://omniforge.biz/reasoning/">current scanner output and coverage</a>.
           </p>
           <div class="tabs" role="tablist">
             <button class="tab active" data-tab="kyverno" role="tab">Kyverno (5.75 MB YAML)</button>
@@ -81,7 +81,7 @@
                   <th>Project</th>
                   <th class="num">Manifest Size</th>
                   <th class="num">Escalation Paths</th>
-                  <th class="num">Verified Min Fix</th>
+                  <th class="num">Reported Fix Cost</th>
                   <th class="num">Exact <code>#MHS</code></th>
                   <th class="num">Solve Time</th>
                   <th>Critical Targets Caught</th>
@@ -109,7 +109,7 @@
         <div class="wrap">
           <h2>Add the GitHub Action</h2>
           <p class="sub">
-            Already have legacy escalations in your cluster or AWS account? Freeze your audited baseline in one command so PRs only fail on <strong>new</strong> blast-radius expansions.
+            Capture a baseline from reviewed files, then check for <strong>new</strong> paths on each push. Review the generated allowlist before committing it.
           </p>
           <div class="two-col">
             <div class="code-box">
@@ -119,7 +119,7 @@ omniforge init-baseline k8s/manifests/ -o .omniforge.toml
 git add .omniforge.toml</code></pre>
             </div>
             <div class="code-box">
-              <div class="code-hdr">Step 2 &mdash; Drop in GitHub Actions PR gate</div>
+              <div class="code-hdr">Step 2 &mdash; Add both steps after read-only checkout</div>
               <p>For free public CI, use <code>contents: read</code>. Keep both steps together.
               <a href="https://omniforge.biz/docs/#github-actions">Build a complete workflow</a>.</p>
               <pre><code>- uses: OmniForge-Labs/blast-radius-action/public-proof@v1.4.3

@@ -1,5 +1,5 @@
 name: 'OmniForge IAM & K8s RBAC Blast-Radius Gate'
-description: 'Review Terraform, CloudFormation and Kubernetes permission changes and find fixes in pull requests.'
+description: 'Review Terraform, CloudFormation and Kubernetes RBAC changes. See new access paths and recommended fixes.'
 branding:
   icon: 'shield'
   color: 'blue'
@@ -34,7 +34,7 @@ inputs:
     required: false
     default: ''
   fail-on-increase:
-    description: 'Fail the check (exit 2) when the PR expands escalation paths, min-fix cost, or reachable critical targets'
+    description: 'Compare with a base or Terraform prior state. Exit 2 for new paths, higher fix cost or newly reachable targets.'
     required: false
     default: 'true'
   max-paths:
@@ -42,7 +42,7 @@ inputs:
     required: false
     default: ''
   max-min-fix:
-    description: 'Optional maximum allowed minimum remediation cost'
+    description: 'Optional cost limit for the recommended fix'
     required: false
     default: ''
   sarif-out:
@@ -58,7 +58,7 @@ inputs:
     required: false
     default: ''
   comment:
-    description: 'Post or update a sticky PR comment with the verified remediation report (requires pull-requests: write)'
+    description: 'Optional summary comment for same-repository pull requests (requires pull-requests: write)'
     required: false
     default: 'false'
   comment-id:
@@ -88,10 +88,10 @@ inputs:
 
 outputs:
   gate-status:
-    description: 'Gate result: PASS or FAIL'
+    description: 'Policy decision (PASS or FAIL) or scanner error (ERROR)'
     value: ${{ steps.scan.outputs.gate-status }}
   exit-code:
-    description: 'CLI exit code (0 = PASS, 2 = FAIL, 3 = license_required)'
+    description: 'CLI exit code (0 pass, 1 input error, 2 policy finding, 3 licence required)'
     value: ${{ steps.scan.outputs.exit-code }}
   n-escalation-paths:
     description: 'Total detected escalation paths in head plan/manifest'
@@ -377,7 +377,7 @@ runs:
       run: |
         set -euo pipefail
         if [ "${SCAN_EXIT_CODE}" -eq 2 ]; then
-          echo "::error::OmniForge blast-radius gate FAILED (see step summary or PR comment for verified minimum-cost remediation)"
+          echo "::error::OmniForge blast-radius gate FAILED (see the job summary for recommended changes)"
           exit 2
         elif [ "${SCAN_EXIT_CODE}" -eq 3 ]; then
           echo "::error::Check your licence and repository allocation. Team includes private SARIF. Private certificates require Business or Enterprise. https://omniforge.biz/reasoning#pricing"
