@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>OmniForge v1.4.0 · GitHub Actions for infrastructure checks</title>
+    <title>OmniForge v1.4.1 · GitHub Actions for infrastructure checks</title>
     <meta name="description" content="Check Terraform plans, CloudFormation templates and Kubernetes RBAC changes in pull requests." />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -27,7 +27,7 @@
     <main>
       <section class="hero">
         <div class="wrap">
-          <div class="pill">OmniForge v1.4.0 · GitHub Actions</div>
+          <div class="pill">OmniForge v1.4.1 · GitHub Actions</div>
           <h1>Review permission changes before you merge</h1>
           <p class="lead">Check Terraform plans, CloudFormation templates and Kubernetes manifests on your runner. Review the paths that changed, which grants could close them and when the scanner proves the lowest cost.</p>
           <div class="hero-cta">
@@ -120,9 +120,9 @@ git add .omniforge.toml</code></pre>
             </div>
             <div class="code-box">
               <div class="code-hdr">Step 2 &mdash; Drop in GitHub Actions PR gate</div>
-              <pre><code>- uses: OmniForge-Labs/blast-radius-action@v1.4.0
+              <pre><code>- uses: OmniForge-Labs/blast-radius-action@v1.4.1
   with:
-    version: v1.4.0
+    version: v1.4.1
     plan: tfplan.json          # or k8s/manifests/
     fail-on-increase: 'true'
     comment: 'true'

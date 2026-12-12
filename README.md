@@ -10,7 +10,7 @@ Obtain `omniforge-trust.mjs` and `release.ofpub` from a trusted checkout. Place 
 
 ```sh
 node omniforge-trust.mjs doctor
-node omniforge-trust.mjs verify-release release.ofpub v1.4.0 omniforge-linux-x86_64-musl.tar.gz
+node omniforge-trust.mjs verify-release release.ofpub v1.4.1 omniforge-linux-x86_64-musl.tar.gz
 ```
 
 To sign a certificate on a trusted computer, create a separate certificate key once. Keep the private directory out of the checkout. Send only the public record to verifiers through an independent channel.
@@ -27,7 +27,7 @@ The [MIT license](LICENSE) applies to this wrapper. The downloaded executable ha
 
 ## Quickstart
 
-The examples pin both the wrapper and scanner to v1.4.0. For private repositories, set the license key in GitHub Actions secrets. Remove the SARIF and certificate options and upload step if your plan excludes private exports.
+The examples pin both the wrapper and scanner to v1.4.1. For private repositories, set the license key in GitHub Actions secrets. Remove the SARIF and certificate options and upload step if your plan excludes private exports.
 
 ### Step 1 (Optional for brownfield repos): Freeze Your Current Baseline
 Already running Argo CD, Kyverno, or legacy Terraform IAM? Freeze pre-existing paths in 1 command so CI blocks only **net-new** escalations:
@@ -54,9 +54,9 @@ jobs:
         with:
           persist-credentials: false
       # Generate tfplan.json via: terraform show -json tfplan > tfplan.json
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.0
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.1
         with:
-          version: v1.4.0
+          version: v1.4.1
           plan: tfplan.json
           fail-on-increase: 'true'
           comment: 'true'
@@ -72,9 +72,9 @@ jobs:
 
 #### AWS CloudFormation / CDK / SAM (`template.yaml` or `cdk synth` JSON)
 ```yaml
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.0
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.1
         with:
-          version: v1.4.0
+          version: v1.4.1
           plan: cdk.out/MyStack.template.json   # or template.yaml / infra-cfn/
           base: infra/baseline-template.yaml    # optional PR diff baseline
           fail-on-increase: 'true'
@@ -87,9 +87,9 @@ jobs:
 #### Kubernetes RBAC (Direct Multi-Doc YAML, Manifest Directory, Helm, or Kustomize)
 ```yaml
       # Option A: Raw YAML or manifest directory
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.0
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.1
         with:
-          version: v1.4.0
+          version: v1.4.1
           plan: k8s/manifests/          # single .yaml/.yml/.json OR entire directory
           base: k8s/baseline.yaml       # optional PR diff baseline
           fail-on-increase: 'true'
@@ -99,18 +99,18 @@ jobs:
           license-key: ${{ secrets.OMNIFORGE_LICENSE_KEY }}
 
       # Option B: Auto-render a Helm chart directly
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.0
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.1
         with:
-          version: v1.4.0
+          version: v1.4.1
           helm-chart: ./charts/my-service
           helm-values: ./charts/my-service/values-prod.yaml
           fail-on-increase: 'true'
           comment: 'true'
 
       # Option C: Auto-render a Kustomize overlay directly
-      - uses: OmniForge-Labs/blast-radius-action@v1.4.0
+      - uses: OmniForge-Labs/blast-radius-action@v1.4.1
         with:
-          version: v1.4.0
+          version: v1.4.1
           kustomize-dir: ./k8s/overlays/production
           fail-on-increase: 'true'
           comment: 'true'
