@@ -53,6 +53,42 @@ inputs:
     description: 'Optional path to write the scan certificate JSON (Business or Enterprise for private repositories, free for public repositories)'
     required: false
     default: ''
+  emit-opt-cert:
+    description: 'Optional path to write the verifiable minimum-cost optimality certificate JSON'
+    required: false
+    default: ''
+  emit-blast-cert:
+    description: 'Optional path to write the composite blast-radius certificate bundle JSON'
+    required: false
+    default: ''
+  emit-hgr:
+    description: 'Optional path to write the extracted policy hypergraph (.hgr) for offline certificate replay'
+    required: false
+    default: ''
+  scp:
+    description: 'Optional comma-separated path(s) to AWS Organizations SCP JSON files to enforce during AWS scans'
+    required: false
+    default: ''
+  namespace:
+    description: 'Optional default Kubernetes namespace for manifests applied with kubectl -n'
+    required: false
+    default: ''
+  pessimistic-unknowns:
+    description: 'Enable open-world pessimistic scenario bracketing for unobserved boundaries (Business or Enterprise)'
+    required: false
+    default: 'false'
+  ci-containment-auto:
+    description: 'Auto-scaffold and run CI containment directly from .github/workflows + plan without hand-authoring ci-model.json (Business or Enterprise)'
+    required: false
+    default: 'false'
+  ci-containment-model:
+    description: 'Optional path to an explicit ci-model.json for CI containment gating (Business or Enterprise)'
+    required: false
+    default: ''
+  ci-containment-workflow:
+    description: 'Optional workflow YAML file or directory for CI containment (defaults to .github/workflows when ci-containment-auto is true)'
+    required: false
+    default: ''
   license-key:
     description: 'Offline dual-signed OmniForge license key (`OF3...`; free on public GitHub repos)'
     required: false
@@ -72,11 +108,15 @@ inputs:
   version:
     description: 'Exact reviewed hybrid release tag. Legacy downloads require the older Action.'
     required: false
-    default: 'v1.4.3'
+    default: 'v1.5.0'
   repo:
     description: 'GitHub repository hosting prebuilt OmniForge static release binaries'
     required: false
     default: 'OmniForge-Labs/blast-radius-action'
+  download-url:
+    description: 'Optional HTTPS base URL hosting signed OmniForge release archives (e.g. private Business/Enterprise mirror; verified with release.ofpub + SHA256SUMS.txt)'
+    required: false
+    default: ''
   github-token:
     description: 'Only used when explicitly posting a same-repository PR comment'
     required: false
@@ -120,6 +160,7 @@ runs:
         INPUT_BINARY_PATH: ${{ inputs.binary-path }}
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_REPO: ${{ inputs.repo }}
+        INPUT_DOWNLOAD_URL: ${{ inputs.download-url }}
       run: |
         set -euo pipefail
 
@@ -159,7 +200,15 @@ runs:
         fi
         TMP_DIR="$(mktemp -d)"
         trap 'rm -rf "$TMP_DIR"' EXIT
-        BASE_URL="https://github.com/${INPUT_REPO}/releases/download/${INPUT_VERSION}"
+        if [ -n "${INPUT_DOWNLOAD_URL:-}" ]; then
+          if [[ ! "$INPUT_DOWNLOAD_URL" =~ ^https://[^[:space:]]+$ ]]; then
+            echo "::error::download-url must be a single-line https:// URL"
+            exit 1
+          fi
+          BASE_URL="${INPUT_DOWNLOAD_URL%/}"
+        else
+          BASE_URL="https://github.com/${INPUT_REPO}/releases/download/${INPUT_VERSION}"
+        fi
         download() {
           curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 90 "${BASE_URL}/$1" -o "${TMP_DIR}/$1"
         }
@@ -269,6 +318,15 @@ runs:
         INPUT_MAX_MIN_FIX: ${{ inputs.max-min-fix }}
         INPUT_SARIF_OUT: ${{ inputs.sarif-out }}
         INPUT_EMIT_CERT: ${{ inputs.emit-cert }}
+        INPUT_EMIT_OPT_CERT: ${{ inputs.emit-opt-cert }}
+        INPUT_EMIT_BLAST_CERT: ${{ inputs.emit-blast-cert }}
+        INPUT_EMIT_HGR: ${{ inputs.emit-hgr }}
+        INPUT_SCP: ${{ inputs.scp }}
+        INPUT_NAMESPACE: ${{ inputs.namespace }}
+        INPUT_PESSIMISTIC_UNKNOWNS: ${{ inputs.pessimistic-unknowns }}
+        INPUT_CONTAINMENT_AUTO: ${{ inputs.ci-containment-auto }}
+        INPUT_CONTAINMENT_MODEL: ${{ inputs.ci-containment-model }}
+        INPUT_CONTAINMENT_WORKFLOW: ${{ inputs.ci-containment-workflow }}
       run: |
         set -euo pipefail
 
@@ -299,6 +357,18 @@ runs:
         [ -n "$INPUT_MAX_MIN_FIX" ] && ARGS+=(--max-min-fix "$INPUT_MAX_MIN_FIX")
         [ -n "$INPUT_SARIF_OUT" ] && ARGS+=(--sarif "$INPUT_SARIF_OUT")
         [ -n "$INPUT_EMIT_CERT" ] && ARGS+=(--emit-cert "$INPUT_EMIT_CERT")
+        [ -n "${INPUT_EMIT_OPT_CERT:-}" ] && ARGS+=(--emit-opt-cert "$INPUT_EMIT_OPT_CERT")
+        [ -n "${INPUT_EMIT_BLAST_CERT:-}" ] && ARGS+=(--emit-blast-cert "$INPUT_EMIT_BLAST_CERT")
+        [ -n "${INPUT_EMIT_HGR:-}" ] && ARGS+=(--emit-hgr "$INPUT_EMIT_HGR")
+        [ -n "${INPUT_NAMESPACE:-}" ] && ARGS+=(--namespace "$INPUT_NAMESPACE")
+        [ "${INPUT_PESSIMISTIC_UNKNOWNS:-false}" = "true" ] && ARGS+=(--pessimistic-unknowns)
+        if [ -n "${INPUT_SCP:-}" ]; then
+          IFS=',' read -r -a SCP_FILES <<< "$INPUT_SCP"
+          for sf in "${SCP_FILES[@]}"; do
+            sf_trimmed="$(echo "$sf" | xargs)"
+            if [[ -n "$sf_trimmed" ]]; then ARGS+=(--scp "$sf_trimmed"); fi
+          done
+        fi
 
         if [ -n "$CERTIFICATE_KEY_FILE" ] && { [ -z "$INPUT_EMIT_CERT" ] || [ -e "$INPUT_EMIT_CERT" ] || [ -L "$INPUT_EMIT_CERT" ] || [ -e "$INPUT_EMIT_CERT.ofsig" ]; }; then
           echo "::error::Certificate signing requires a fresh emit-cert path"
@@ -308,6 +378,28 @@ runs:
         "$OMNIFORGE_BIN" "${ARGS[@]}" >/dev/null
         RC=$?
         set -e
+
+        if [ "$RC" = 0 ] && { [ "${INPUT_CONTAINMENT_AUTO:-false}" = "true" ] || [ -n "${INPUT_CONTAINMENT_MODEL:-}" ]; }; then
+          CONT_ARGS=(ci-containment)
+          if [ -n "${INPUT_CONTAINMENT_MODEL:-}" ]; then
+            CONT_ARGS+=("$INPUT_CONTAINMENT_MODEL")
+          else
+            CONT_ARGS+=(--auto)
+          fi
+          [ -n "$INPUT_PLAN" ] && CONT_ARGS+=(--plan "$INPUT_PLAN")
+          if [ -n "${INPUT_CONTAINMENT_WORKFLOW:-}" ]; then
+            CONT_ARGS+=(--workflow "$INPUT_CONTAINMENT_WORKFLOW")
+          elif [ "${INPUT_CONTAINMENT_AUTO:-false}" = "true" ] && [ -d ".github/workflows" ]; then
+            CONT_ARGS+=(--workflow ".github/workflows")
+          fi
+          set +e
+          "$OMNIFORGE_BIN" "${CONT_ARGS[@]}" > "${OUT_DIR}/containment.json"
+          CONT_RC=$?
+          set -e
+          if [ "$CONT_RC" != 0 ]; then
+            RC="$CONT_RC"
+          fi
+        fi
 
         if [ -n "$CERTIFICATE_KEY_FILE" ] && { [ "$RC" = 0 ] || [ "$RC" = 2 ]; }; then
           node "$TRUST_DIR/omniforge-trust.mjs" sign-cert "$CERTIFICATE_KEY_FILE" "$INPUT_EMIT_CERT"
@@ -380,7 +472,7 @@ runs:
           echo "::error::OmniForge blast-radius gate FAILED (see the job summary for recommended changes)"
           exit 2
         elif [ "${SCAN_EXIT_CODE}" -eq 3 ]; then
-          echo "::error::Check your licence and repository allocation. Team includes private SARIF. Private certificates require Business or Enterprise. https://omniforge.biz/reasoning#pricing"
+          echo "::error::Check your OF3 licence and repository allocation (run 'omniforge setup' or 'omniforge license-status' locally to verify). Team includes private SARIF; Business/Enterprise includes certificates and CI containment. https://omniforge.biz/reasoning#pricing"
           exit 3
         elif [ "${SCAN_EXIT_CODE}" -ne 0 ]; then
           echo "::error::OmniForge scan errored with exit code ${SCAN_EXIT_CODE}"
