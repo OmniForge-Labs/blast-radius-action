@@ -1,4 +1,4 @@
-name: 'OmniForge IAM & K8s RBAC Blast-Radius Gate'
+name: 'Blastwall privilege-escalation check'
 description: 'Review Terraform, CloudFormation and Kubernetes RBAC changes. See new access paths and recommended fixes.'
 branding:
   icon: 'shield'
@@ -90,7 +90,7 @@ inputs:
     required: false
     default: ''
   license-key:
-    description: 'Offline dual-signed OmniForge license key (`OF3...`; free on public GitHub repos)'
+    description: 'Offline dual-signed Blastwall license key (`OF3...`; free on public GitHub repos)'
     required: false
     default: ''
   comment:
@@ -128,7 +128,7 @@ inputs:
 
 outputs:
   gate-status:
-    description: 'Policy decision (PASS or FAIL) or scanner error (ERROR)'
+    description: 'Policy decision (PASS or FAIL) or scan error (ERROR)'
     value: ${{ steps.scan.outputs.gate-status }}
   exit-code:
     description: 'CLI exit code (0 pass, 1 input error, 2 policy finding, 3 licence required)'
@@ -191,11 +191,11 @@ runs:
         esac
 
         if [[ ! "$INPUT_REPO" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ || "$INPUT_REPO" == */.. || "$INPUT_REPO" == */. ]]; then
-          echo "::error::Invalid scanner repository"
+          echo "::error::Invalid release repository"
           exit 1
         fi
         if [[ ! "$INPUT_VERSION" =~ ^v[1-9][0-9]*[.][0-9]+[.][0-9]+(-rc[.][0-9]+)?$ ]]; then
-          echo "::error::An exact hybrid scanner version is required"
+          echo "::error::An exact hybrid release version is required"
           exit 1
         fi
         TMP_DIR="$(mktemp -d)"
@@ -301,7 +301,7 @@ runs:
           exit 1
         fi
 
-    - name: Run OmniForge Blast-Radius Scan
+    - name: Run Blastwall check
       id: scan
       shell: bash
       env:
@@ -462,19 +462,19 @@ runs:
         REPORT_MD: ${{ steps.scan.outputs.report-markdown }}
         COMMENT_ID: ${{ inputs.comment-id }}
 
-    - name: Enforce Blast-Radius Gate Exit Code
+    - name: Enforce Blastwall exit code
       shell: bash
       env:
         SCAN_EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
       run: |
         set -euo pipefail
         if [ "${SCAN_EXIT_CODE}" -eq 2 ]; then
-          echo "::error::OmniForge blast-radius gate FAILED (see the job summary for recommended changes)"
+          echo "::error::Blastwall check FAILED (see the job summary for recommended changes)"
           exit 2
         elif [ "${SCAN_EXIT_CODE}" -eq 3 ]; then
           echo "::error::Check your OF3 licence and repository allocation (run 'omniforge setup' or 'omniforge license-status' locally to verify). Team includes private SARIF; Business/Enterprise includes certificates and CI containment. https://omniforge.biz/reasoning#pricing"
           exit 3
         elif [ "${SCAN_EXIT_CODE}" -ne 0 ]; then
-          echo "::error::OmniForge scan errored with exit code ${SCAN_EXIT_CODE}"
+          echo "::error::Blastwall scan errored with exit code ${SCAN_EXIT_CODE}"
           exit "${SCAN_EXIT_CODE}"
         fi

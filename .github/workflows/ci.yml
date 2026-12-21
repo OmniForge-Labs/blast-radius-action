@@ -1,4 +1,4 @@
-name: Dogfood OmniForge Blast-Radius Gate
+name: Dogfood Blastwall
 
 on:
   push:

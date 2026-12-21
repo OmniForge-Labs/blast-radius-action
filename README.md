@@ -1,15 +1,15 @@
-# OmniForge for GitHub Actions
+# Blastwall for GitHub Actions
 
-Review Terraform, CloudFormation and Kubernetes RBAC changes before merging. OmniForge shows which permissions open new paths, which grants you can change and when the recommended fix has the lowest possible cost. Your files stay on your runner.
+Review Terraform, CloudFormation and Kubernetes RBAC changes before merging. Blastwall shows which permissions open new paths, which grants you can change and when the recommended fix has the lowest possible cost. Your files stay on your runner.
 
 [Try a sample](https://omniforge.biz/#reproduce) · [Build a workflow](https://omniforge.biz/docs/#github-actions) · [Compare plans](https://omniforge.biz/reasoning/#pricing)
 
 ## Quickstart
 
-For a **public GitHub repository**, save this workflow as `.github/workflows/omniforge.yml` and replace `k8s/` with your manifest path. It runs on push or manual dispatch with read-only checkout. The Action downloads the signed scanner and adds the report to the job summary.
+For a **public GitHub repository**, save this workflow as `.github/workflows/omniforge.yml` and replace `k8s/` with your manifest path. It runs on push or manual dispatch with read-only checkout. The Action downloads the signed `omniforge` binary and adds the report to the job summary.
 
 ```yaml
-name: OmniForge
+name: Blastwall
 on: [push, workflow_dispatch]
 permissions: {}
 jobs:
@@ -31,7 +31,7 @@ jobs:
           sarif-out: omniforge.sarif
 ```
 
-This example flags any path outside your baseline and writes a SARIF file. The [sample workflow](https://omniforge.biz/docs/#github-actions) runs with empty repository permissions and checks a small example for you.
+Keep the scan step name, `OmniForge ${{ steps.proof.outputs.commitment }}`, exactly as shown. This example flags any path outside your baseline and writes a SARIF file. The [sample workflow](https://omniforge.biz/docs/#github-actions) runs with empty repository permissions and checks a small example for you.
 
 ### Upgrading to v1.5.0
 
@@ -66,7 +66,7 @@ Job summaries and SARIF files use read-only permissions. To publish results to G
 
 ## Pricing
 
-All plans include unlimited seats. The GitHub Action runs the scanner. The private Terraform and CI containment engine is available to Business and Enterprise accounts through the [dashboard](https://omniforge.biz/dashboard/).
+All plans include unlimited seats. The GitHub Action runs the Blastwall check. Blastwall CI containment needs the Business edition, a separate download for Business and Enterprise accounts in the [dashboard](https://omniforge.biz/dashboard/).
 
 | Plan | Monthly | Annual | Private CI coverage |
 |---|---:|---:|---|
@@ -82,11 +82,11 @@ All plans include unlimited seats. The GitHub Action runs the scanner. The priva
 
 ### Private offline CI
 
-Use read-only checkout. Replace the two public steps with the scanner Action alone. Supply `license-key` from your OF3 secret and set `binary-path` to a verified executable on the runner. Only the optional private on-demand workflow requests `id-token: write` in a dedicated job. Review applicable cloud trust policies before enabling it.
+Use read-only checkout. Replace the two public steps with the Blastwall Action alone. Supply `license-key` from your OF3 secret and set `binary-path` to a verified executable on the runner. Only the optional private on-demand workflow requests `id-token: write` in a dedicated job. Review applicable cloud trust policies before enabling it.
 
 For [GitLab CI, Jenkins and other CI providers](https://omniforge.biz/docs/#other-ci), configure a protected `OMNIFORGE_LICENSE_KEY` and set `OMNIFORGE_REPOSITORY` to the covered GitHub repository in `owner/repository` form.
 
-The v1.4 scanner verifies both OF3 signatures locally. When upgrading from v1.3, generate an OF3 licence in the dashboard and update your CI secret. To check a downloaded licence with a scanner on your path, run the following command.
+From v1.4, the `omniforge` binary verifies both OF3 signatures locally. When upgrading from v1.3, generate an OF3 licence in the dashboard and update your CI secret. To check a downloaded licence with `omniforge` on your path, run the following command.
 
 ```sh
 OMNIFORGE_LICENSE_KEY="$(cat omniforge.license)" omniforge license-status

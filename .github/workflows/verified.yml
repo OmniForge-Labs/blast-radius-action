@@ -1,4 +1,4 @@
-name: OmniForge verified private check
+name: Blastwall verified private check
 'on':
   workflow_call:
     inputs:
