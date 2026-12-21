@@ -66,7 +66,7 @@ Job summaries and SARIF files use read-only permissions. To publish results to G
 
 ## Pricing
 
-All plans include unlimited seats. The GitHub Action runs the Blastwall check. The private engine for Terraform and Blastwall CI containment is available to Business and Enterprise accounts through the [dashboard](https://omniforge.biz/dashboard/).
+All plans include unlimited seats. The GitHub Action runs the Blastwall check. Blastwall CI containment needs the Business edition, a separate download for Business and Enterprise accounts in the [dashboard](https://omniforge.biz/dashboard/).
 
 | Plan | Monthly | Annual | Private CI coverage |
 |---|---:|---:|---|
