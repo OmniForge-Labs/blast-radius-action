@@ -1,0 +1,42 @@
+name: Install script
+
+# Runs install.sh for real on every platform that has a release file.
+on:
+  push:
+    branches: [main]
+    paths: [install.sh, .github/workflows/scripts.yml]
+  pull_request:
+    paths: [install.sh, .github/workflows/scripts.yml]
+
+permissions: {}
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install and start Blastwall
+        run: |
+          mkdir "$RUNNER_TEMP/install"
+          cd "$RUNNER_TEMP/install"
+          sh "$GITHUB_WORKSPACE/install.sh"
+          test -x omniforge
+
+      - name: Refuse a changed download
+        run: |
+          mkdir "$RUNNER_TEMP/changed"
+          cd "$RUNNER_TEMP/changed"
+          sed 's#^  curl -fsSLO .*#&; echo changed >> "$file"#' "$GITHUB_WORKSPACE/install.sh" > install.sh
+          grep -F 'echo changed' install.sh
+          if sh install.sh; then echo 'It accepted a changed download.' >&2; exit 1; fi
+          test ! -e omniforge
