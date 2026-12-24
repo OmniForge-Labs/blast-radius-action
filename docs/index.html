@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>OmniForge v1.5.0 · GitHub Actions for infrastructure checks</title>
+    <title>OmniForge v1.6.0 · GitHub Actions for infrastructure checks</title>
     <meta name="description" content="Check Terraform plans, CloudFormation templates and Kubernetes RBAC changes in pull requests." />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -27,7 +27,7 @@
     <main>
       <section class="hero">
         <div class="wrap">
-          <div class="pill">OmniForge v1.5.0 · GitHub Actions</div>
+          <div class="pill">OmniForge v1.6.0 · GitHub Actions</div>
           <h1>Review permission changes before you merge</h1>
           <p class="lead">Check Terraform plans, CloudFormation templates and Kubernetes manifests on your runner. Review the paths that changed, which grants could close them and when the scanner proves the lowest cost.</p>
           <div class="hero-cta">
@@ -122,10 +122,10 @@ git add .omniforge.toml</code></pre>
               <div class="code-hdr">Step 2 &mdash; Add both steps after read-only checkout</div>
               <p>For free public CI, use <code>contents: read</code>. Keep both steps together.
               <a href="https://omniforge.biz/docs/#github-actions">Build a complete workflow</a>.</p>
-              <pre><code>- uses: OmniForge-Labs/blast-radius-action/public-proof@v1.5.0
+              <pre><code>- uses: OmniForge-Labs/blast-radius-action/public-proof@v1.6.0
   id: proof
 - name: OmniForge ${{ steps.proof.outputs.commitment }}
-  uses: OmniForge-Labs/blast-radius-action@v1.5.0
+  uses: OmniForge-Labs/blast-radius-action@v1.6.0
   with:
     plan: k8s/manifests/
     max-paths: '0'</code></pre>

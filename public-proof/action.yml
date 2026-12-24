@@ -1,4 +1,4 @@
-name: Prepare Blastwall public job proof
+name: Prepare OmniForge public job proof
 description: Publish only a one-time commitment in the next scan step name
 outputs:
   commitment:

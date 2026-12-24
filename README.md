@@ -21,10 +21,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: OmniForge-Labs/blast-radius-action/public-proof@v1.5.0
+      - uses: OmniForge-Labs/blast-radius-action/public-proof@v1.6.0
         id: proof
       - name: OmniForge ${{ steps.proof.outputs.commitment }}
-        uses: OmniForge-Labs/blast-radius-action@v1.5.0
+        uses: OmniForge-Labs/blast-radius-action@v1.6.0
         with:
           plan: k8s/
           max-paths: '0'
@@ -33,7 +33,7 @@ jobs:
 
 Keep the scan step name, `OmniForge ${{ steps.proof.outputs.commitment }}`, exactly as shown. This example flags any path outside your baseline and writes a SARIF file. The [sample workflow](https://omniforge.biz/docs/#github-actions) runs with empty repository permissions and checks a small example for you.
 
-### Upgrading to v1.5.0
+### Upgrading to v1.6.0
 
 Copy both steps, including the scan name, before removing `id-token: write` from the public job. For multiple scans, give each proof step a unique ID and use that ID in the following scan name. Keep the existing permissions on workflows pinned to v1.4.2.
 
@@ -104,7 +104,7 @@ Obtain `omniforge-trust.mjs` and `release.ofpub` from a trusted checkout. Place 
 
 ```sh
 node omniforge-trust.mjs doctor
-node omniforge-trust.mjs verify-release release.ofpub v1.5.0 omniforge-linux-x86_64-musl.tar.gz
+node omniforge-trust.mjs verify-release release.ofpub v1.6.0 omniforge-linux-x86_64-musl.tar.gz
 ```
 
 To sign a certificate on a trusted computer, create a separate certificate key once. Keep the private directory out of the checkout. Send only the public record to verifiers through an independent channel.

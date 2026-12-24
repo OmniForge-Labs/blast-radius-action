@@ -108,7 +108,7 @@ inputs:
   version:
     description: 'Exact reviewed hybrid release tag. Legacy downloads require the older Action.'
     required: false
-    default: 'v1.5.0'
+    default: 'v1.6.0'
   repo:
     description: 'GitHub repository hosting prebuilt OmniForge static release binaries'
     required: false
